@@ -5,9 +5,11 @@ import {
   Building2,
   CalendarClock,
   Car,
+  ChevronDown,
   Globe2,
   HelpCircle,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Menu,
   MessageCircle,
@@ -796,14 +798,15 @@ export default function App() {
 
   // Unauthenticated OR Manager previewing the neighbor invite link
   if (!authToken || !authAccount || previewInviteToken) {
+    const activeLangMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang) ?? SUPPORTED_LANGUAGES[0];
     return (
       <div className="min-h-screen bg-[#F6F5FB] text-[#171525] flex flex-col">
-        <header className="h-14 sm:h-16 bg-white/90 backdrop-blur-md border-b border-[#ECE9F7] px-4 sm:px-8 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="h-14 sm:h-16 bg-white/90 backdrop-blur-md border-b border-[#ECE9F7] px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl ps-hero-gradient text-white flex items-center justify-center shrink-0">
               <Car className="w-4 h-4" />
             </div>
-            <span className="text-lg font-bold tracking-tight text-[#171525] whitespace-nowrap shrink-0">
+            <span className="text-base sm:text-lg font-bold tracking-tight text-[#171525] whitespace-nowrap shrink-0">
               ParkShare
             </span>
             {previewInviteToken && authAccount?.role === 'manager' && (
@@ -817,7 +820,7 @@ export default function App() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {!previewInviteToken && (
               <button
                 type="button"
@@ -829,13 +832,27 @@ export default function App() {
                     buildingSlug: prev.buildingSlug || 'boston',
                   }));
                 }}
+                aria-label={
+                  directShareRoute.active
+                    ? t(lang, 'ورود مدیر / ساکن', 'Sign In (Manager / Resident)', 'Inloggen (Beheerder / Bewoner)')
+                    : t(lang, 'رزرو مستقیم (پلاک ۱۷۷)', 'Direct Share (Spot 177)', 'Direct delen (Plek 177)')
+                }
+                title={
+                  directShareRoute.active
+                    ? t(lang, 'بازگشت به ورود', 'Back to Login', 'Terug naar inloggen')
+                    : t(lang, 'رزرو مستقیم (پلاک ۱۷۷)', 'Direct Share (Spot 177)', 'Direct delen (Plek 177)')
+                }
                 className={`inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   directShareRoute.active
                     ? 'bg-[#F46A46] text-white shadow-xs'
                     : 'bg-[#FFF1EC] text-[#C84321] border border-[#FFD6C9] hover:bg-[#FFE4DB]'
                 }`}
               >
-                <Car className="w-4 h-4 shrink-0" />
+                {directShareRoute.active ? (
+                  <LogIn className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Car className="w-4 h-4 shrink-0" />
+                )}
                 <span className="hidden sm:inline">
                   {directShareRoute.active
                     ? t(lang, 'بازگشت به ورود', 'Back to Login', 'Terug naar inloggen')
@@ -871,13 +888,18 @@ export default function App() {
                 </span>
               </button>
             )}
-            <div className="inline-flex items-center gap-1 px-2 min-h-[38px] bg-[#F2EFFA] border border-[#E4DEF4] rounded-xl shrink-0">
+            <div className="relative inline-flex items-center gap-1 px-2 sm:px-2.5 min-h-[38px] bg-[#F2EFFA] border border-[#E4DEF4] rounded-xl shrink-0 text-xs font-semibold text-[#5A2FA8]">
               <Globe2 className="w-3.5 h-3.5 text-[#5A2FA8] shrink-0" />
+              <span className="sm:hidden whitespace-nowrap">{activeLangMeta.short}</span>
+              <span className="hidden sm:inline whitespace-nowrap">
+                {activeLangMeta.short} · {activeLangMeta.label}
+              </span>
+              <ChevronDown className="w-3 h-3 text-[#5A2FA8]/80 shrink-0" />
               <select
                 aria-label={t(lang, 'انتخاب زبان', 'Language selector', 'Taalkeuze')}
                 value={lang}
                 onChange={(e) => setLang(e.target.value as Language)}
-                className="bg-transparent text-xs font-semibold text-[#5A2FA8] focus:outline-none cursor-pointer py-1 max-w-[68px] sm:max-w-none"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               >
                 {SUPPORTED_LANGUAGES.map((item) => (
                   <option key={item.code} value={item.code} className="text-slate-900 bg-white">

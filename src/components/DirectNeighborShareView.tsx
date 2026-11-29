@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarClock,
@@ -108,6 +108,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   initialBuildingSlug,
   onBackToMain,
 }) => {
+  const isRtl = lang === 'fa' || lang === 'ar';
+  const dirArrow = isRtl ? '←' : '→';
+  const ownerPanelRef = useRef<HTMLDivElement | null>(null);
+
   const [spots, setSpots] = useState<DirectShareSpotPublic[]>([]);
   const [bookings, setBookings] = useState<DirectShareBookingPublic[]>([]);
   const [communityStats, setCommunityStats] = useState<{ totalConfirmedBookings: number; totalThanks: number }>({
@@ -162,6 +166,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     bookingId: string;
     cancelCode: string;
     ownerWhatsAppUrl: string | null;
+    startIso?: string;
+    endIso?: string;
+    billingMode?: string;
+    estimatedEur?: number;
   } | null>(null);
 
   // Share & copy feedback
@@ -174,6 +182,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [guestCancelCode, setGuestCancelCode] = useState('');
   const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
+  const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
 
   // Add My Spot modal state
   const [showAddSpot, setShowAddSpot] = useState(false);
@@ -214,8 +223,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     bookings: DirectShareBookingOwnerView[];
   } | null>(null);
 
-  const loadDirectData = useCallback(async () => {
-    setLoading(true);
+  const loadDirectData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setLoadError(null);
     try {
       const params = new URLSearchParams();
@@ -252,7 +261,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         )
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [initialBuildingSlug, initialSpotSlug, lang]);
 
@@ -312,7 +321,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     setThankedSlugs((prev) => ({ ...prev, [slug]: true }));
     try {
       await fetch(`/api/direct/spots/${encodeURIComponent(slug)}/thank`, { method: 'POST' });
-      await loadDirectData();
+      await loadDirectData(true);
     } catch {
       // ignore
     }
@@ -358,11 +367,38 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   // Instant client-side availability & duration check (gives live feedback before submitting!)
   const liveTimeCheck = useMemo(() => {
     if (!activeSpot) return null;
+    if (!activeSpot.active) {
+      return {
+        ok: false,
+        hours: 0,
+        durationText: '',
+        message: t(
+          lang,
+          'این پارکینگ فعلاً توسط مالک متوقف شده است و قابل رزرو نیست.',
+          'This spot is temporarily paused by the owner and cannot be booked right now.',
+          'Deze plek is tijdelijk gepauzeerd door de eigenaar en kan nu niet worden gereserveerd.'
+        ),
+      };
+    }
+    if (isSpotExpired(activeSpot)) {
+      return {
+        ok: false,
+        hours: 0,
+        durationText: '',
+        message: t(
+          lang,
+          'بازه یک‌باره این پارکینگ به پایان رسیده است.',
+          'This spot’s one-time availability window has expired.',
+          'Het eenmalige tijdvak van deze plek is verlopen.'
+        ),
+      };
+    }
     const sMs = Date.parse(startLocal);
     const eMs = Date.parse(endLocal);
     if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || eMs <= sMs) {
       return {
         ok: false,
+        hours: 0,
         durationText: '',
         message: t(lang, 'ساعت پایان باید بعد از شروع باشد.', 'End time must be after start time.', 'Eindtijd moet na de begintijd liggen.'),
       };
@@ -380,6 +416,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       if (sMs < wStart || eMs > wEnd) {
         return {
           ok: false,
+          hours: hrs,
           durationText,
           message: t(
             lang,
@@ -394,6 +431,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     if (hrs > activeSpot.fairUse.maxHoursPerBooking) {
       return {
         ok: false,
+        hours: hrs,
         durationText,
         message: t(
           lang,
@@ -410,6 +448,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     if (hasConflict) {
       return {
         ok: false,
+        hours: hrs,
         durationText,
         message: t(
           lang,
@@ -422,6 +461,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
 
     return {
       ok: true,
+      hours: hrs,
       durationText,
       message: t(lang, 'این بازه آزاد و آماده رزرو است', 'Available for instant booking', 'Vrij en direct te reserveren'),
     };
@@ -508,6 +548,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         bookingId: data.booking?.id,
         cancelCode: data.cancelCode,
         ownerWhatsAppUrl: data.ownerWhatsAppUrl ?? null,
+        startIso: data.booking?.startIso,
+        endIso: data.booking?.endIso,
+        billingMode: data.booking?.billingMode,
+        estimatedEur: Number(data.booking?.estimatedEur || 0),
       });
       // Save guest details & cancel code locally in their own browser for 1-tap future bookings/cancellations
       try {
@@ -524,7 +568,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         // Ignore storage errors in private browsing
       }
       setNote('');
-      await loadDirectData();
+      await loadDirectData(true);
     } catch {
       setBookError(t(lang, 'خطای شبکه.', 'Network error.', 'Netwerkfout.'));
     } finally {
@@ -594,7 +638,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       setNewAvailNote('');
       setNewAvailFrom(defaultStart);
       setNewAvailUntil(defaultEnd);
-      await loadDirectData();
+      await loadDirectData(true);
       if (lastSlug) {
         setSelectedSlug(lastSlug);
       }
@@ -704,7 +748,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       }),
     });
     if (res.ok) {
-      await loadDirectData();
+      await loadDirectData(true);
       setOwnerSavedMsg(t(lang, 'تنظیمات دسترسی ذخیره شد.', 'Availability updated.', 'Beschikbaarheid opgeslagen.'));
     }
   };
@@ -726,7 +770,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     setOwnerPinInput('');
     setConfirmDeleteSpot(false);
     setShowOwnerPanel(false);
-    await loadDirectData();
+    await loadDirectData(true);
   };
 
   const handleToggleSpotActive = async () => {
@@ -737,12 +781,13 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       body: JSON.stringify({ ownerPin: ownerUnlocked.pin, active: !activeSpot.active }),
     });
     if (res.ok) {
-      await loadDirectData();
+      await loadDirectData(true);
     }
   };
 
   const handleCancelBooking = async (bookingId: string, opts: { cancelCode?: string; ownerPin?: string }) => {
     setCancelFeedback(null);
+    setCancelSuccessMsg(null);
     const res = await fetch(`/api/direct/bookings/${encodeURIComponent(bookingId)}/cancel`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -755,10 +800,13 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     }
     setCancellingId(null);
     setGuestCancelCode('');
+    setCancelSuccessMsg(
+      t(lang, 'رزرو با موفقیت لغو شد ✓', 'Booking cancelled ✓', 'Reservering geannuleerd ✓')
+    );
     if (bookSuccess?.bookingId === bookingId) {
       setBookSuccess(null);
     }
-    await loadDirectData();
+    await loadDirectData(true);
     if (ownerUnlocked && activeSpot) {
       const refreshRes = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-panel`, {
         method: 'POST',
@@ -913,12 +961,16 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                 {t(lang, 'سریع پارکینگ آزاد پیدا کنید', 'Find a Free Spot Instantly', 'Snel een vrije plek vinden')}
               </h2>
               <p className="text-[11px] text-slate-500">
-                {t(
-                  lang,
-                  `بوستون · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} پارکینگ فعال · ${communityStats.totalConfirmedBookings} همسایه کمک گرفته 🌿`,
-                  `Boston · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} active spots · ${communityStats.totalConfirmedBookings} neighbors helped 🌿`,
-                  `Boston · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} actieve plekken · ${communityStats.totalConfirmedBookings} buren geholpen 🌿`
-                )}
+                {(() => {
+                  const activeCount = spots.filter((s) => s.active && !isSpotExpired(s)).length;
+                  const helped = communityStats.totalConfirmedBookings;
+                  return t(
+                    lang,
+                    `بوستون · ${activeCount} پارکینگ فعال · ${helped} همسایه کمک گرفته 🌿`,
+                    `Boston · ${activeCount} active ${activeCount === 1 ? 'spot' : 'spots'} · ${helped} ${helped === 1 ? 'neighbor' : 'neighbors'} helped 🌿`,
+                    `Boston · ${activeCount} ${activeCount === 1 ? 'actieve plek' : 'actieve plekken'} · ${helped} ${helped === 1 ? 'buur' : 'buren'} geholpen 🌿`
+                  );
+                })()}
               </p>
             </div>
           </div>
@@ -987,9 +1039,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               const expired = isSpotExpired(s);
               const usable = s.active && !expired;
               const isSelected = activeSpot?.slug === s.slug;
-              const timeSummary =
-                s.availabilityMode === 'one_time' && s.availableFromIso && s.availableUntilIso
-                  ? `${formatDateTime(s.availableFromIso, lang)} → ${new Date(s.availableUntilIso).toLocaleTimeString(
+              const timeSummary = !s.active
+                ? t(lang, 'فعلاً توسط مالک متوقف شده است', 'Temporarily paused by owner', 'Tijdelijk gepauzeerd door eigenaar')
+                : s.availabilityMode === 'one_time' && s.availableFromIso && s.availableUntilIso
+                  ? `${formatDateTime(s.availableFromIso, lang)} ${dirArrow} ${new Date(s.availableUntilIso).toLocaleTimeString(
                       lang === 'fa' ? 'fa-IR' : lang === 'nl' ? 'nl-NL' : 'en-GB',
                       { hour: '2-digit', minute: '2-digit' }
                     )}`
@@ -1028,7 +1081,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                         ? t(lang, 'منقضی', 'Expired', 'Verlopen')
                         : !s.active
                           ? t(lang, 'متوقف', 'Paused', 'Gepauzeerd')
-                          : t(lang, 'رزرو →', 'Book →', 'Kies →')}
+                          : t(lang, `رزرو ${dirArrow}`, `Book ${dirArrow}`, `Kies ${dirArrow}`)}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-600 truncate">{timeSummary}</div>
@@ -1049,9 +1102,16 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   {activeSpot.buildingName}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-emerald-400/20 border border-emerald-200/30 text-emerald-100">
-                  {activeSpot.active
-                    ? t(lang, 'آزاد و آماده رزرو موقت (رایگان)', 'Open for Temporary Use (Free)', 'Vrij voor tijdelijk gebruik (Gratis)')
-                    : t(lang, 'موقتاً متوقف‌شده', 'Temporarily Paused', 'Tijdelijk gepauzeerd')}
+                  {!activeSpot.active
+                    ? t(lang, 'موقتاً متوقف‌شده', 'Temporarily Paused', 'Tijdelijk gepauzeerd')
+                    : activeSpot.accessModel === 'sharers_free_others_paid'
+                      ? t(
+                          lang,
+                          `رایگان برای اشتراک‌گذاران · بقیه €${activeSpot.nonSharerHourlyEur}/ساعت`,
+                          `Free for sharers · €${activeSpot.nonSharerHourlyEur}/h others`,
+                          `Gratis voor delers · €${activeSpot.nonSharerHourlyEur}/u`
+                        )
+                      : t(lang, 'آزاد و آماده رزرو موقت (رایگان)', 'Open for Temporary Use (Free)', 'Vrij voor tijdelijk gebruik (Gratis)')}
                 </span>
               </div>
 
@@ -1138,8 +1198,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                 onClick={() => {
                   setShowOwnerPanel(true);
                   setTimeout(() => {
-                    document.getElementById('direct-owner-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }, 50);
+                    ownerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 100);
                 }}
                 className="min-h-[42px] px-4 py-2 rounded-2xl bg-white text-[#5A2FA8] hover:bg-[#F5F1FD] text-xs font-bold inline-flex items-center gap-2 transition-colors"
               >
@@ -1150,68 +1210,6 @@ export const DirectNeighborShareView: React.FC<Props> = ({
           </div>
         </section>
       )}
-
-      {/* Community Spot Selector (Shows Spot 177 + Any Other Neighbors Who Joined!) */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-slate-500">
-          {t(lang, 'پارکینگ‌های اشتراکی همسایه‌ها:', 'Shared neighbor spots:', 'Gedeelde plekken van buren:')}
-        </span>
-        {spots.map((s) => {
-          const isSelected = activeSpot?.slug === s.slug;
-          const shortDateTag =
-            s.availabilityMode === 'one_time' && s.availableFromIso
-              ? new Date(s.availableFromIso).toLocaleDateString(lang === 'fa' ? 'fa-IR' : lang === 'nl' ? 'nl-NL' : 'en-GB', {
-                  day: 'numeric',
-                  month: 'short',
-                })
-              : null;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => {
-                setSelectedSlug(s.slug);
-                setBookSuccess(null);
-                setBookError(null);
-                setOwnerUnlocked(null);
-                setOwnerPinInput('');
-                setOwnerError(null);
-              }}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
-                isSelected
-                  ? 'bg-[#6E41C4] text-white border-[#6E41C4] shadow-xs'
-                  : s.active
-                    ? 'bg-white text-slate-700 border-slate-200 hover:border-[#6E41C4]/40'
-                    : 'bg-slate-50 text-slate-400 border-slate-200/80'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  s.active ? (isSelected ? 'bg-emerald-300' : 'bg-emerald-500') : 'bg-slate-300'
-                }`}
-              />
-              <Car className="w-3.5 h-3.5" />
-              <span>
-                {t(lang, `پلاک ${s.bayNumber}`, `Spot ${s.bayNumber}`, `Plek ${s.bayNumber}`)} · {s.floorOrZone}
-              </span>
-              {shortDateTag && s.active && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-md ${
-                    isSelected ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {shortDateTag}
-                </span>
-              )}
-              {!s.active && (
-                <span className="text-[10px] opacity-80">
-                  ({t(lang, 'متوقف', 'Paused', 'Gepauzeerd')})
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
 
       {/* Main 2-Column Workspace */}
       {activeSpot && (
@@ -1480,42 +1478,66 @@ export const DirectNeighborShareView: React.FC<Props> = ({
             </div>
 
             {/* Reciprocity / Share-or-Pay Notice & Fee Consent (only when owner enabled sharers_free_others_paid) */}
-            {activeSpot.accessModel === 'sharers_free_others_paid' && (
-              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5 text-xs text-amber-950">
-                <div className="font-bold">
-                  {t(
-                    lang,
-                    `قانون اشتراک متقابل: برای همسایه‌هایی که پارکینگ خودشان را به اشتراک گذاشته‌اند رایگان است؛ در غیر این صورت €${activeSpot.nonSharerHourlyEur} در ساعت.`,
-                    `Share-to-Borrow rule: Free if you also share a spot; otherwise €${activeSpot.nonSharerHourlyEur}/hour contribution.`,
-                    `Deel-regel: Gratis als u zelf ook een plek deelt; anders geldt een bijdrage van €${activeSpot.nonSharerHourlyEur}/uur.`
-                  )}
-                </div>
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acceptNonSharerFee}
-                    onChange={(e) => setAcceptNonSharerFee(e.target.checked)}
-                    className="mt-0.5 rounded border-amber-300"
-                  />
-                  <span>
+            {activeSpot.accessModel === 'sharers_free_others_paid' && (() => {
+              const estHours = liveTimeCheck?.hours && liveTimeCheck.hours > 0 ? liveTimeCheck.hours : 0;
+              const estTotal = Math.round(estHours * (activeSpot.nonSharerHourlyEur || 2) * 100) / 100;
+              return (
+                <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5 text-xs text-amber-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold">
+                      {t(
+                        lang,
+                        `قانون اشتراک متقابل: برای اشتراک‌گذاران رایگان؛ بقیه €${activeSpot.nonSharerHourlyEur}/ساعت`,
+                        `Share-to-Borrow: Free for sharers · €${activeSpot.nonSharerHourlyEur}/h for others`,
+                        `Deel-regel: Gratis voor delers · €${activeSpot.nonSharerHourlyEur}/u voor niet-delers`
+                      )}
+                    </span>
+                    {estHours > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-amber-200 font-mono font-bold text-amber-900">
+                        {t(
+                          lang,
+                          `تخمین: €${estTotal} (${estHours} ساعت)`,
+                          `Est. €${estTotal} (${estHours}h)`,
+                          `Schatting: €${estTotal} (${estHours}u)`
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-amber-900/80">
                     {t(
                       lang,
-                      `اگر پارکینگی به اشتراک نگذاشته‌ام، پرداخت هزینه €${activeSpot.nonSharerHourlyEur}/ساعت را می‌پذیرم.`,
-                      `If I don’t share a spot yet, I agree to the €${activeSpot.nonSharerHourlyEur}/hour contribution.`,
-                      `Als ik zelf geen plek deel, ga ik akkoord met de bijdrage van €${activeSpot.nonSharerHourlyEur}/uur.`
+                      'در صورت شمول هزینه، تسویه مستقیم با مالک پارکینگ انجام می‌شود (پرداخت آنلاین در سایت وجود ندارد).',
+                      'If applicable, contribution is settled directly with the spot owner (no online payment charged here).',
+                      'Indien van toepassing wordt de bijdrage direct met de eigenaar verrekend (geen online betaling hier).'
                     )}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowAddSpot(true)}
-                  className="inline-flex items-center gap-1 text-[#5A2FA8] font-bold hover:underline"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {t(lang, 'پارکینگ خود را اضافه کنید تا رایگان رزرو کنید', 'Share your own spot to book for free', 'Deel eerst uw eigen plek om gratis te boeken')}
-                </button>
-              </div>
-            )}
+                  </p>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptNonSharerFee}
+                      onChange={(e) => setAcceptNonSharerFee(e.target.checked)}
+                      className="mt-0.5 rounded border-amber-300"
+                    />
+                    <span>
+                      {t(
+                        lang,
+                        `اگر پارکینگی به اشتراک نگذاشته‌ام، پرداخت هزینه €${activeSpot.nonSharerHourlyEur}/ساعت${estHours > 0 ? ` (حدود €${estTotal})` : ''} را می‌پذیرم.`,
+                        `If I don’t share a spot yet, I agree to the €${activeSpot.nonSharerHourlyEur}/h contribution${estHours > 0 ? ` (~€${estTotal})` : ''}.`,
+                        `Als ik zelf geen plek deel, ga ik akkoord met de bijdrage van €${activeSpot.nonSharerHourlyEur}/uur${estHours > 0 ? ` (~€${estTotal})` : ''}.`
+                      )}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSpot(true)}
+                    className="inline-flex items-center gap-1 text-[#5A2FA8] font-bold hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {t(lang, 'پارکینگ خود را اضافه کنید تا رایگان رزرو کنید', 'Share your own spot to book for free', 'Deel eerst uw eigen plek om gratis te boeken')}
+                  </button>
+                </div>
+              );
+            })()}
 
             {bookError && (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium">
@@ -1526,7 +1548,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
             {bookSuccess && (
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5 text-emerald-950">
                 <div className="flex items-center gap-2 font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   {t(
                     lang,
                     `رزرو شما روی پارکینگ ${activeSpot.bayNumber} ثبت شد!`,
@@ -1534,6 +1556,16 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     `Reservering op plek ${activeSpot.bayNumber} bevestigd!`
                   )}
                 </div>
+                {bookSuccess.startIso && bookSuccess.endIso && (
+                  <div className="text-xs font-semibold text-emerald-900">
+                    {formatDateTime(bookSuccess.startIso, lang)} {dirArrow} {formatDateTime(bookSuccess.endIso, lang)}
+                    {bookSuccess.billingMode === 'paid_non_sharer' && (bookSuccess.estimatedEur ?? 0) > 0 && (
+                      <span className="ms-2 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-mono">
+                        €{bookSuccess.estimatedEur}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div className="text-xs flex flex-wrap items-center gap-1.5">
                   <span>{t(lang, 'کد لغو اختصاصی شما (نگه دارید):', 'Your personal cancel code (save this):', 'Uw persoonlijke annuleringscode (bewaar deze):')}</span>
                   <span className="font-mono font-extrabold px-2 py-0.5 rounded bg-white border border-emerald-200 inline-block">
@@ -1575,20 +1607,33 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting || !activeSpot.active}
-              className="w-full min-h-[48px] px-5 py-3 rounded-2xl ps-violet-btn text-white text-sm font-bold disabled:opacity-50 transition-all"
-            >
-              {submitting
-                ? t(lang, 'در حال ثبت رزرو...', 'Reserving...', 'Bezig met reserveren...')
-                : t(
-                    lang,
-                    `تأیید و رزرو پارکینگ ${activeSpot.bayNumber}`,
-                    `Confirm Booking for Spot ${activeSpot.bayNumber}`,
-                    `Reservering bevestigen voor plek ${activeSpot.bayNumber}`
-                  )}
-            </button>
+            {bookSuccess ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBookSuccess(null);
+                  setBookError(null);
+                }}
+                className="w-full min-h-[46px] px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition-all"
+              >
+                {t(lang, 'ثبت یک رزرو جدید دیگر', 'Make Another Booking', 'Nog een reservering maken')}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || !activeSpot.active}
+                className="w-full min-h-[48px] px-5 py-3 rounded-2xl ps-violet-btn text-white text-sm font-bold disabled:opacity-50 transition-all"
+              >
+                {submitting
+                  ? t(lang, 'در حال ثبت رزرو...', 'Reserving...', 'Bezig met reserveren...')
+                  : t(
+                      lang,
+                      `تأیید و رزرو پارکینگ ${activeSpot.bayNumber}`,
+                      `Confirm Booking for Spot ${activeSpot.bayNumber}`,
+                      `Reservering bevestigen voor plek ${activeSpot.bayNumber}`
+                    )}
+              </button>
+            )}
           </form>
 
           {/* RIGHT: Live Schedule (Anonymized) + Owner Private Panel */}
@@ -1627,7 +1672,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="text-xs font-bold text-slate-900">
-                          {formatDateTime(b.startIso, lang)} → {formatDateTime(b.endIso, lang)}
+                          {formatDateTime(b.startIso, lang)} {dirArrow} {formatDateTime(b.endIso, lang)}
                         </div>
                         <span className="px-2 py-0.5 rounded-md bg-violet-100 text-violet-800 text-[10px] font-bold uppercase shrink-0">
                           {b.purposeTag}
@@ -1646,6 +1691,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                               setGuestCancelCode(savedCancelCodes[b.id]);
                             }
                             setCancelFeedback(null);
+                            setCancelSuccessMsg(null);
                           }}
                           className="text-rose-600 hover:underline font-semibold"
                         >
@@ -1662,7 +1708,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                               type="text"
                               value={guestCancelCode}
                               onChange={(e) => setGuestCancelCode(e.target.value)}
-                              placeholder={t(lang, 'کد ۶ کاراکتری لغو', '6-char cancel code', '6-tekens code')}
+                              placeholder={t(lang, 'کد ۶ کاراکتری لغو', '6-char cancel code', '6-tekenscode')}
                               className="flex-1 h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-mono uppercase"
                             />
                             <button
@@ -1678,7 +1724,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                               lang,
                               'کد ۶ کاراکتری پس از ثبت رزرو نمایش داده شده است. اگر مالک پارکینگ هستید از «پنل خصوصی مالک» پایین صفحه بدون کد لغو کنید.',
                               'Enter the 6-char code shown when you booked. Spot owners can cancel directly from the Owner Panel below without this code.',
-                              'Vul de 6-tekens code in die u na het boeken kreeg. De eigenaar kan zonder code annuleren via het Eigenaar-paneel hieronder.'
+                              'Vul de 6-tekenscode in die u na het boeken kreeg. De eigenaar kan zonder code annuleren via het Eigenaar-paneel hieronder.'
                             )}
                           </p>
                         </div>
@@ -1688,13 +1734,18 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                 </div>
               )}
 
+              {cancelSuccessMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold">
+                  {cancelSuccessMsg}
+                </div>
+              )}
               {cancelFeedback && (
                 <div className="text-xs text-rose-700 font-medium">{cancelFeedback}</div>
               )}
             </div>
 
             {/* Owner Private Panel (PIN Claim / View Guest Contact Info / Edit / Delete) */}
-            <div id="direct-owner-panel" className="bg-white border border-slate-200 rounded-3xl p-5 ps-card-shadow space-y-4">
+            <div ref={ownerPanelRef} id="direct-owner-panel" className="bg-white border border-slate-200 rounded-3xl p-5 ps-card-shadow space-y-4 scroll-mt-20">
               <button
                 type="button"
                 onClick={() => setShowOwnerPanel((v) => !v)}
@@ -1795,9 +1846,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                       <button
                         type="submit"
                         disabled={ownerLoading}
-                        className="w-full h-10 rounded-xl ps-violet-btn text-white text-xs font-bold"
+                        className="w-full min-h-[42px] rounded-xl ps-violet-btn text-white text-xs font-bold"
                       >
-                        {t(lang, 'مشاهده اطلاعات تماس رزروکنندگان', 'Unlock Guest Contacts', 'Contactgegevens bekijken')}
+                        {t(lang, 'باز کردن پنل مالک', 'Unlock Owner Panel', 'Eigenaar-paneel openen')}
                       </button>
                     </form>
                   ) : (
@@ -1810,7 +1861,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={handleToggleSpotActive}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                            className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border ${
                               activeSpot.active
                                 ? 'bg-amber-50 border-amber-200 text-amber-800'
                                 : 'bg-emerald-600 border-emerald-600 text-white'
@@ -1825,7 +1876,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteSpot(true)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
+                              className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               {t(lang, 'حذف پارکینگ', 'Delete Spot', 'Plek verwijderen')}
@@ -1835,14 +1886,14 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                               <button
                                 type="button"
                                 onClick={handleDeleteSpot}
-                                className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white"
+                                className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white"
                               >
                                 {t(lang, 'تأیید حذف', 'Confirm Delete', 'Bevestig verwijderen')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteSpot(false)}
-                                className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700"
+                                className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700"
                               >
                                 {t(lang, 'انصراف', 'Cancel', 'Annuleer')}
                               </button>
@@ -1860,7 +1911,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setOwnerEditMode('one_time')}
-                            className={`py-1.5 px-2.5 rounded-xl font-bold border ${
+                            className={`min-h-[38px] py-1.5 px-2.5 rounded-xl font-bold border ${
                               ownerEditMode === 'one_time'
                                 ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
                                 : 'bg-white text-slate-700 border-slate-200'
@@ -1871,7 +1922,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setOwnerEditMode('always')}
-                            className={`py-1.5 px-2.5 rounded-xl font-bold border ${
+                            className={`min-h-[38px] py-1.5 px-2.5 rounded-xl font-bold border ${
                               ownerEditMode === 'always'
                                 ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
                                 : 'bg-white text-slate-700 border-slate-200'
@@ -1882,18 +1933,24 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                         </div>
                         {ownerEditMode === 'one_time' && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <input
-                              type="datetime-local"
-                              value={ownerEditFrom}
-                              onChange={(e) => setOwnerEditFrom(e.target.value)}
-                              className="h-9 px-2 bg-white border border-slate-200 rounded-lg text-[11px]"
-                            />
-                            <input
-                              type="datetime-local"
-                              value={ownerEditUntil}
-                              onChange={(e) => setOwnerEditUntil(e.target.value)}
-                              className="h-9 px-2 bg-white border border-slate-200 rounded-lg text-[11px]"
-                            />
+                            <label className="space-y-1 block">
+                              <span className="text-[11px] font-semibold text-slate-600">{t(lang, 'از:', 'From:', 'Van:')}</span>
+                              <input
+                                type="datetime-local"
+                                value={ownerEditFrom}
+                                onChange={(e) => setOwnerEditFrom(e.target.value)}
+                                className="w-full h-10 px-2 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                            </label>
+                            <label className="space-y-1 block">
+                              <span className="text-[11px] font-semibold text-slate-600">{t(lang, 'تا:', 'Until:', 'Tot:')}</span>
+                              <input
+                                type="datetime-local"
+                                value={ownerEditUntil}
+                                onChange={(e) => setOwnerEditUntil(e.target.value)}
+                                className="w-full h-10 px-2 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                            </label>
                           </div>
                         )}
                         <div className="pt-2 border-t border-slate-200/80 space-y-2">
@@ -2055,7 +2112,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     required
                     value={newBay}
                     onChange={(e) => setNewBay(e.target.value)}
-                    placeholder="bijv. 204, 205"
+                    placeholder={t(lang, 'مثلاً: 204, 205', 'e.g. 204, 205', 'bijv. 204, 205')}
                     className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl"
                   />
                   <span className="text-[10px] text-slate-500 block">
@@ -2094,7 +2151,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     required
                     value={newOwnerName}
                     onChange={(e) => setNewOwnerName(e.target.value)}
-                    placeholder="bijv. Lenneke"
+                    placeholder={t(lang, 'مثلاً: مریم', 'e.g. Lenneke', 'bijv. Lenneke')}
                     className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl"
                   />
                 </label>
@@ -2292,7 +2349,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               >
                 {addingSpot
                   ? t(lang, 'در حال ثبت...', 'Adding...', 'Toevoegen...')
-                  : t(lang, 'ثبت پارکینگ و ساخت لینک اشتراک', 'Publish Spot & Get Share Link', 'Plek publiceren & deellink maken')}
+                  : newAvailMode === 'paused'
+                    ? t(lang, 'ذخیره پارکینگ (فعلاً متوقف)', 'Save Spot (Paused)', 'Plek gepauzeerd opslaan')
+                    : t(lang, 'ثبت پارکینگ و ساخت لینک اشتراک', 'Publish Spot & Get Share Link', 'Plek publiceren & deellink maken')}
               </button>
             </form>
           </div>
