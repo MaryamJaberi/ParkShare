@@ -38,6 +38,7 @@ import {
 } from './types/parkshare';
 import { createAtomicBooking } from './engines/coreEngine';
 import { isRtlLanguage, SUPPORTED_LANGUAGES, t } from './i18n/translations';
+import { initAnalytics, trackEvent } from './utils/analytics';
 import { pseudonymizeUser } from './utils/privacy';
 import { AuthAccount, AuthView } from './components/AuthView';
 import { ResidentAppView } from './components/ResidentAppView';
@@ -178,8 +179,13 @@ export default function App() {
   const [networkOffline, setNetworkOffline] = useState<boolean>(false);
 
   useEffect(() => {
+    initAnalytics();
+  }, []);
+
+  useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isRtlLanguage(lang) ? 'rtl' : 'ltr';
+    trackEvent('language_changed', { language: lang });
   }, [lang]);
 
   // Check initial bootstrap status on mount

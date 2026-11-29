@@ -748,6 +748,8 @@ export interface DirectShareFairUse {
   minGapHoursBetweenStays: number;
 }
 
+export type DirectShareAccessModel = 'open_free' | 'sharers_free_others_paid';
+
 export interface DirectShareSpotPublic {
   id: string;
   slug: string;
@@ -759,6 +761,8 @@ export interface DirectShareSpotPublic {
   hasOwnerWhatsApp: boolean;
   ownerPinClaimed: boolean;
   isFree: boolean;
+  accessModel: DirectShareAccessModel;
+  nonSharerHourlyEur: number;
   availabilityMode: 'always' | 'one_time';
   availableFromIso?: string;
   availableUntilIso?: string;
@@ -776,6 +780,8 @@ export interface DirectShareBookingPublic {
   endIso: string;
   status: 'Confirmed' | 'Cancelled';
   purposeTag: 'visite' | 'temporary' | 'delivery';
+  billingMode?: 'free' | 'sharer_free' | 'paid_contribution';
+  estimatedEur?: number;
   createdAt: string;
 }
 

@@ -12,6 +12,7 @@ import type {
   BuildingRosterEntry,
   BuildingWhatsAppGroupConfig,
   Community,
+  DirectShareAccessModel,
   DirectShareBookingOwnerView,
   DirectShareBookingPublic,
   DirectShareFairUse,
@@ -71,6 +72,8 @@ interface StoredDirectSpot {
   ownerPhone?: string;
   ownerPinHash?: string;
   isFree: boolean;
+  accessModel?: DirectShareAccessModel;
+  nonSharerHourlyEur?: number;
   availabilityMode?: 'always' | 'one_time';
   availableFromIso?: string;
   availableUntilIso?: string;
@@ -96,6 +99,8 @@ interface StoredDirectBooking {
   guestUnitNormalized: string;
   guestPlate?: string;
   note?: string;
+  billingMode?: 'free' | 'sharer_free' | 'paid_contribution';
+  estimatedEur?: number;
   cancelCode: string;
   createdAt: string;
 }
@@ -2347,7 +2352,9 @@ async function startServer() {
     ownerDisplayName: s.ownerDisplayName,
     hasOwnerWhatsApp: Boolean(s.ownerPhone),
     ownerPinClaimed: Boolean(s.ownerPinHash),
-    isFree: s.isFree,
+    isFree: s.accessModel !== 'sharers_free_others_paid',
+    accessModel: s.accessModel === 'sharers_free_others_paid' ? 'sharers_free_others_paid' : 'open_free',
+    nonSharerHourlyEur: Number.isFinite(Number(s.nonSharerHourlyEur)) ? Number(s.nonSharerHourlyEur) : 2,
     availabilityMode: s.availabilityMode === 'one_time' ? 'one_time' : 'always',
     availableFromIso: s.availableFromIso,
     availableUntilIso: s.availableUntilIso,
@@ -2365,6 +2372,8 @@ async function startServer() {
     endIso: b.endIso,
     status: b.status,
     purposeTag: b.purposeTag,
+    billingMode: b.billingMode ?? 'free',
+    estimatedEur: b.estimatedEur ?? 0,
     createdAt: b.createdAt,
   });
 
@@ -2388,6 +2397,13 @@ async function startServer() {
     const digits = phone.replace(/[^\d]/g, '');
     return digits.length >= 9 ? digits.slice(-9) : digits;
   };
+
+  // D0. Public Config (Google Analytics 4 Measurement ID from server env — safe to expose)
+  app.get('/api/public-config', (_req, res) => {
+    const rawGa = String(process.env.GA_MEASUREMENT_ID || process.env.VITE_GA_MEASUREMENT_ID || '').trim();
+    const gaMeasurementId = /^G-[A-Z0-9]+$/i.test(rawGa) ? rawGa : null;
+    res.json({ gaMeasurementId });
+  });
 
   // D1. Public: List Direct Neighbor Spots + Anonymized Bookings (Zero PII)
   app.get('/api/direct/spots', (req, res) => {
@@ -2449,6 +2465,8 @@ async function startServer() {
       availableFromIso,
       availableUntilIso,
       availabilityNote,
+      accessModel,
+      nonSharerHourlyEur,
       maxHoursPerBooking,
       maxDaysPerMonthPerGuest,
     } = req.body ?? {};
@@ -2535,6 +2553,9 @@ async function startServer() {
 
     const clampedMaxHours = Math.min(72, Math.max(2, Number(maxHoursPerBooking) || 24));
     const clampedMaxDays = Math.min(15, Math.max(2, Number(maxDaysPerMonthPerGuest) || 8));
+    const safeAccessModel: DirectShareAccessModel =
+      accessModel === 'sharers_free_others_paid' ? 'sharers_free_others_paid' : 'open_free';
+    const safeHourlyEur = Math.min(15, Math.max(0.5, Number(nonSharerHourlyEur) || 2));
 
     const newSpot: StoredDirectSpot = {
       id: `direct-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
@@ -2546,7 +2567,9 @@ async function startServer() {
       ownerDisplayName: cleanOwner,
       ownerPhone: safeOwnerPhone,
       ownerPinHash: hashPassword(cleanPin),
-      isFree: true,
+      isFree: safeAccessModel !== 'sharers_free_others_paid',
+      accessModel: safeAccessModel,
+      nonSharerHourlyEur: safeHourlyEur,
       availabilityMode: mode,
       availableFromIso: safeFromIso,
       availableUntilIso: safeUntilIso,
@@ -2647,7 +2670,7 @@ async function startServer() {
       return;
     }
 
-    const { startIso, endIso, guestName, guestPhone, guestUnit, guestPlate, purposeTag, note } = req.body ?? {};
+    const { startIso, endIso, guestName, guestPhone, guestUnit, guestPlate, purposeTag, note, acceptNonSharerFee } = req.body ?? {};
     const startMs = Date.parse(String(startIso ?? ''));
     const endMs = Date.parse(String(endIso ?? ''));
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -2667,10 +2690,19 @@ async function startServer() {
       return;
     }
 
-    // 0. One-Time Window Enforcement (if owner offered spot only for a specific date/time)
+    // 0. One-Time Window & Expiration Enforcement
     if (spot.availabilityMode === 'one_time' && spot.availableFromIso && spot.availableUntilIso) {
       const winStart = Date.parse(spot.availableFromIso);
       const winEnd = Date.parse(spot.availableUntilIso);
+      if (winEnd < Date.now()) {
+        res.status(409).json({
+          code: 'SPOT_EXPIRED',
+          errorNl: 'Het eenmalige tijdvak van deze parkeerplek is inmiddels verlopen.',
+          errorEn: 'This spot’s one-time availability window has already expired.',
+          errorFa: 'بازه زمانی یک‌باره این پارکینگ به پایان رسیده است.',
+        });
+        return;
+      }
       if (startMs < winStart || endMs > winEnd) {
         res.status(403).json({
           code: 'OUTSIDE_ONE_TIME_WINDOW',
@@ -2788,6 +2820,38 @@ async function startServer() {
       return;
     }
 
+    // 4. Reciprocity / Share-or-Pay Policy Enforcement
+    let billingMode: 'free' | 'sharer_free' | 'paid_contribution' = 'free';
+    let estimatedEur = 0;
+    if (spot.accessModel === 'sharers_free_others_paid') {
+      const isVerifiedSharer = store.directSpots.some(
+        (other) =>
+          other.buildingSlug === spot.buildingSlug &&
+          other.ownerPhone &&
+          normalizeDirectPhone(other.ownerPhone) === normPhone &&
+          (other.active || other.id === spot.id)
+      );
+      if (isVerifiedSharer) {
+        billingMode = 'sharer_free';
+        estimatedEur = 0;
+      } else {
+        const rate = Number.isFinite(Number(spot.nonSharerHourlyEur)) ? Number(spot.nonSharerHourlyEur) : 2;
+        estimatedEur = Math.round(Math.ceil(durationHours) * rate * 100) / 100;
+        if (acceptNonSharerFee !== true) {
+          res.status(402).json({
+            code: 'PAYMENT_OR_SHARE_REQUIRED',
+            estimatedEur,
+            hourlyEur: rate,
+            errorNl: `Deze plek is gratis voor buren die zelf een plek delen. Zonder eigen gedeelde plek geldt een bijdrage van €${estimatedEur} (€${rate}/u). Deel eerst uw eigen plek of vink aan dat u akkoord gaat met de bijdrage.`,
+            errorEn: `This spot is free for neighbors who also share a spot. Without a shared spot, a €${estimatedEur} contribution (€${rate}/h) applies. Share your own spot for free access, or confirm the contribution.`,
+            errorFa: `این پارکینگ فقط برای همسایه‌هایی رایگان است که خودشان هم پارکینگ به اشتراک می‌گذارند. در غیر این صورت هزینه €${estimatedEur} (€${rate} در ساعت) دارد — یا پارکینگ خود را اضافه کنید یا تیک تأیید هزینه را بزنید.`,
+          });
+          return;
+        }
+        billingMode = 'paid_contribution';
+      }
+    }
+
     const cancelCode = crypto.randomBytes(3).toString('hex').toUpperCase();
     const created: StoredDirectBooking = {
       id: `dbk-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
@@ -2804,6 +2868,8 @@ async function startServer() {
       guestUnitNormalized: normUnit,
       guestPlate: cleanPlate || undefined,
       note: cleanNote || undefined,
+      billingMode,
+      estimatedEur,
       cancelCode,
       createdAt: new Date().toISOString(),
     };
@@ -2883,6 +2949,13 @@ async function startServer() {
     }
 
     if (typeof req.body?.active === 'boolean') spot.active = req.body.active;
+    if (req.body?.accessModel === 'open_free' || req.body?.accessModel === 'sharers_free_others_paid') {
+      spot.accessModel = req.body.accessModel;
+      spot.isFree = spot.accessModel !== 'sharers_free_others_paid';
+    }
+    if (Number.isFinite(Number(req.body?.nonSharerHourlyEur))) {
+      spot.nonSharerHourlyEur = Math.min(15, Math.max(0.5, Number(req.body.nonSharerHourlyEur)));
+    }
     if (req.body?.availabilityMode === 'one_time' || req.body?.availabilityMode === 'always') {
       spot.availabilityMode = req.body.availabilityMode;
       if (spot.availabilityMode === 'always') {

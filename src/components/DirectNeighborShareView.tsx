@@ -24,12 +24,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DirectShareAccessModel,
   DirectShareBookingOwnerView,
   DirectShareBookingPublic,
   DirectShareSpotPublic,
   Language,
 } from '../types/parkshare';
 import { t } from '../i18n/translations';
+import { trackEvent } from '../utils/analytics';
 
 interface Props {
   lang: Language;
@@ -153,6 +155,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     try { return JSON.parse(localStorage.getItem('parkshare_cancel_codes_v1') || '{}'); } catch { return {}; }
   });
   const [note, setNote] = useState('');
+  const [acceptNonSharerFee, setAcceptNonSharerFee] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [bookError, setBookError] = useState<string | null>(null);
   const [bookSuccess, setBookSuccess] = useState<{
@@ -184,6 +187,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [newAvailFrom, setNewAvailFrom] = useState(defaultStart);
   const [newAvailUntil, setNewAvailUntil] = useState(defaultEnd);
   const [newAvailNote, setNewAvailNote] = useState('');
+  const [newAccessModel, setNewAccessModel] = useState<DirectShareAccessModel>('open_free');
+  const [newHourlyEur, setNewHourlyEur] = useState(2);
   const [newMaxHours, setNewMaxHours] = useState(24);
   const [newMaxDays, setNewMaxDays] = useState(8);
   const [addingSpot, setAddingSpot] = useState(false);
@@ -198,6 +203,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [confirmDeleteSpot, setConfirmDeleteSpot] = useState(false);
   const [ownerEditMode, setOwnerEditMode] = useState<'always' | 'one_time'>('always');
+  const [ownerEditAccessModel, setOwnerEditAccessModel] = useState<DirectShareAccessModel>('open_free');
+  const [ownerEditHourlyEur, setOwnerEditHourlyEur] = useState(2);
   const [ownerEditFrom, setOwnerEditFrom] = useState(defaultStart);
   const [ownerEditUntil, setOwnerEditUntil] = useState(defaultEnd);
   const [ownerSavedMsg, setOwnerSavedMsg] = useState<string | null>(null);
@@ -477,10 +484,12 @@ export const DirectNeighborShareView: React.FC<Props> = ({
           guestPlate,
           purposeTag,
           note,
+          acceptNonSharerFee,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        trackEvent('booking_blocked', { spot: activeSpot.slug, code: String(data?.code || res.status) });
         setBookError(
           pickLocalizedError(
             data,
@@ -490,6 +499,11 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         );
         return;
       }
+      trackEvent('booking_completed', {
+        spot: activeSpot.slug,
+        billing_mode: String(data.booking?.billingMode || 'free'),
+        estimated_eur: Number(data.booking?.estimatedEur || 0),
+      });
       setBookSuccess({
         bookingId: data.booking?.id,
         cancelCode: data.cancelCode,
@@ -549,6 +563,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
             availableFromIso: newAvailMode === 'one_time' ? new Date(newAvailFrom).toISOString() : undefined,
             availableUntilIso: newAvailMode === 'one_time' ? new Date(newAvailUntil).toISOString() : undefined,
             availabilityNote: newAvailNote,
+            accessModel: newAccessModel,
+            nonSharerHourlyEur: newHourlyEur,
             maxHoursPerBooking: newMaxHours,
             maxDaysPerMonthPerGuest: newMaxDays,
           }),
@@ -653,6 +669,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         bookings: data.bookings || [],
       });
       setOwnerEditMode(data.spot?.availabilityMode === 'one_time' ? 'one_time' : 'always');
+      setOwnerEditAccessModel(
+        data.spot?.accessModel === 'sharers_free_others_paid' ? 'sharers_free_others_paid' : 'open_free'
+      );
+      setOwnerEditHourlyEur(Number(data.spot?.nonSharerHourlyEur || 2));
       if (data.spot?.availableFromIso) {
         setOwnerEditFrom(toLocalDateTimeInputValue(new Date(data.spot.availableFromIso)));
       }
@@ -679,6 +699,8 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         availabilityMode: ownerEditMode,
         availableFromIso: ownerEditMode === 'one_time' ? new Date(ownerEditFrom).toISOString() : undefined,
         availableUntilIso: ownerEditMode === 'one_time' ? new Date(ownerEditUntil).toISOString() : undefined,
+        accessModel: ownerEditAccessModel,
+        nonSharerHourlyEur: ownerEditHourlyEur,
       }),
     });
     if (res.ok) {
@@ -733,6 +755,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     }
     setCancellingId(null);
     setGuestCancelCode('');
+    if (bookSuccess?.bookingId === bookingId) {
+      setBookSuccess(null);
+    }
     await loadDirectData();
     if (ownerUnlocked && activeSpot) {
       const refreshRes = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-panel`, {
@@ -1217,7 +1242,14 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold shrink-0">
-                {t(lang, 'رایگان', 'Free', 'Gratis')}
+                {activeSpot.accessModel === 'sharers_free_others_paid'
+                  ? t(
+                      lang,
+                      `رایگان برای اشتراک‌گذاران · بقیه €${activeSpot.nonSharerHourlyEur}/ساعت`,
+                      `Free for sharers · €${activeSpot.nonSharerHourlyEur}/h others`,
+                      `Gratis voor delers · €${activeSpot.nonSharerHourlyEur}/u`
+                    )
+                  : t(lang, 'رایگان', 'Free', 'Gratis')}
               </span>
             </div>
 
@@ -1311,7 +1343,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
             </div>
 
             {/* Live Instant Availability & Duration Pill */}
-            {liveTimeCheck && (
+            {liveTimeCheck && !bookSuccess && (
               <div
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border ${
                   liveTimeCheck.ok
@@ -1447,6 +1479,44 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               </label>
             </div>
 
+            {/* Reciprocity / Share-or-Pay Notice & Fee Consent (only when owner enabled sharers_free_others_paid) */}
+            {activeSpot.accessModel === 'sharers_free_others_paid' && (
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5 text-xs text-amber-950">
+                <div className="font-bold">
+                  {t(
+                    lang,
+                    `قانون اشتراک متقابل: برای همسایه‌هایی که پارکینگ خودشان را به اشتراک گذاشته‌اند رایگان است؛ در غیر این صورت €${activeSpot.nonSharerHourlyEur} در ساعت.`,
+                    `Share-to-Borrow rule: Free if you also share a spot; otherwise €${activeSpot.nonSharerHourlyEur}/hour contribution.`,
+                    `Deel-regel: Gratis als u zelf ook een plek deelt; anders geldt een bijdrage van €${activeSpot.nonSharerHourlyEur}/uur.`
+                  )}
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptNonSharerFee}
+                    onChange={(e) => setAcceptNonSharerFee(e.target.checked)}
+                    className="mt-0.5 rounded border-amber-300"
+                  />
+                  <span>
+                    {t(
+                      lang,
+                      `اگر پارکینگی به اشتراک نگذاشته‌ام، پرداخت هزینه €${activeSpot.nonSharerHourlyEur}/ساعت را می‌پذیرم.`,
+                      `If I don’t share a spot yet, I agree to the €${activeSpot.nonSharerHourlyEur}/hour contribution.`,
+                      `Als ik zelf geen plek deel, ga ik akkoord met de bijdrage van €${activeSpot.nonSharerHourlyEur}/uur.`
+                    )}
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAddSpot(true)}
+                  className="inline-flex items-center gap-1 text-[#5A2FA8] font-bold hover:underline"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {t(lang, 'پارکینگ خود را اضافه کنید تا رایگان رزرو کنید', 'Share your own spot to book for free', 'Deel eerst uw eigen plek om gratis te boeken')}
+                </button>
+              </div>
+            )}
+
             {bookError && (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium">
                 {bookError}
@@ -1464,9 +1534,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     `Reservering op plek ${activeSpot.bayNumber} bevestigd!`
                   )}
                 </div>
-                <div className="text-xs">
-                  {t(lang, 'کد لغو اختصاصی شما (نگه دارید):', 'Your personal cancel code (save this):', 'Uw persoonlijke annuleringscode (bewaar deze):')}{' '}
-                  <span className="font-mono font-extrabold px-2 py-0.5 rounded bg-white border border-emerald-200">
+                <div className="text-xs flex flex-wrap items-center gap-1.5">
+                  <span>{t(lang, 'کد لغو اختصاصی شما (نگه دارید):', 'Your personal cancel code (save this):', 'Uw persoonlijke annuleringscode (bewaar deze):')}</span>
+                  <span className="font-mono font-extrabold px-2 py-0.5 rounded bg-white border border-emerald-200 inline-block">
                     {bookSuccess.cancelCode}
                   </span>
                 </div>
@@ -1826,13 +1896,58 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                             />
                           </div>
                         )}
+                        <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                          <div className="font-bold text-slate-800">
+                            {t(lang, 'مدل اشتراک‌گذاری این پارکینگ:', 'Sharing policy for this spot:', 'Deelregel voor deze plek:')}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setOwnerEditAccessModel('open_free')}
+                              className={`py-1.5 px-2.5 rounded-xl font-bold border ${
+                                ownerEditAccessModel === 'open_free'
+                                  ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
+                                  : 'bg-white text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {t(lang, 'رایگان برای همه', 'Free for everyone', 'Gratis voor iedereen')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOwnerEditAccessModel('sharers_free_others_paid')}
+                              className={`py-1.5 px-2.5 rounded-xl font-bold border ${
+                                ownerEditAccessModel === 'sharers_free_others_paid'
+                                  ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
+                                  : 'bg-white text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {t(lang, 'رایگان فقط برای اشتراک‌گذاران', 'Sharers free · others pay', 'Alleen delers gratis')}
+                            </button>
+                          </div>
+                          {ownerEditAccessModel === 'sharers_free_others_paid' && (
+                            <label className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-slate-700 font-semibold">
+                                {t(lang, 'تعرفه ساعتی برای غیرعضو (€):', 'Hourly fee for non-sharers (€):', 'Uurtarief niet-delers (€):')}
+                              </span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min={0.5}
+                                max={15}
+                                value={ownerEditHourlyEur}
+                                onChange={(e) => setOwnerEditHourlyEur(Number(e.target.value))}
+                                className="w-24 h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                            </label>
+                          )}
+                        </div>
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={handleSaveOwnerAvailability}
                             className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold"
                           >
-                            {t(lang, 'ذخیره زمان‌بندی', 'Save Availability', 'Opslaan')}
+                            {t(lang, 'ذخیره تنظیمات', 'Save Settings', 'Instellingen opslaan')}
                           </button>
                           {ownerSavedMsg && <span className="text-[11px] font-semibold text-emerald-700">{ownerSavedMsg}</span>}
                         </div>
@@ -2068,6 +2183,53 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                       />
                     </label>
                   </div>
+                )}
+              </div>
+
+              {/* Per-Spot Reciprocity / Share-or-Pay Model */}
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-2.5">
+                <div className="font-bold text-slate-900">
+                  {t(lang, 'شرط استفاده برای این پارکینگ:', 'Access rule for this spot:', 'Deelregel voor deze plek:')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewAccessModel('open_free')}
+                    className={`py-2 px-3 rounded-xl font-bold border text-center ${
+                      newAccessModel === 'open_free'
+                        ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {t(lang, 'رایگان برای همه همسایه‌ها', 'Free for all neighbors', 'Gratis voor alle buren')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewAccessModel('sharers_free_others_paid')}
+                    className={`py-2 px-3 rounded-xl font-bold border text-center ${
+                      newAccessModel === 'sharers_free_others_paid'
+                        ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {t(lang, 'رایگان فقط برای اشتراک‌گذاران (بقیه پولی)', 'Free for sharers · others pay', 'Gratis voor delers · anders betaald')}
+                  </button>
+                </div>
+                {newAccessModel === 'sharers_free_others_paid' && (
+                  <label className="flex items-center justify-between gap-2 pt-1">
+                    <span className="font-semibold text-slate-700">
+                      {t(lang, 'مبلغ ساعتی برای غیر اشتراک‌گذاران (€):', 'Hourly rate for non-sharers (€):', 'Uurtarief voor niet-delers (€):')}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0.5}
+                      max={15}
+                      value={newHourlyEur}
+                      onChange={(e) => setNewHourlyEur(Number(e.target.value))}
+                      className="w-24 h-9 px-2.5 bg-white border border-slate-200 rounded-xl"
+                    />
+                  </label>
                 )}
               </div>
 
