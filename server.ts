@@ -76,6 +76,7 @@ interface StoredDirectSpot {
   availableUntilIso?: string;
   availabilityNote: string;
   active: boolean;
+  thanksCount?: number;
   fairUse: DirectShareFairUse;
   createdAt: string;
 }
@@ -2352,6 +2353,7 @@ async function startServer() {
     availableUntilIso: s.availableUntilIso,
     availabilityNote: s.availabilityNote,
     active: s.active,
+    thanksCount: s.thanksCount ?? 0,
     fairUse: s.fairUse,
     createdAt: s.createdAt,
   });
@@ -2413,7 +2415,24 @@ async function startServer() {
     res.json({
       spots: spots.map(toPublicDirectSpot),
       bookings,
+      stats: {
+        totalConfirmedBookings: store.directBookings.filter((b) => spotIds.has(b.spotId) && b.status === 'Confirmed').length,
+        totalThanks: spots.reduce((sum, s) => sum + (s.thanksCount ?? 0), 0),
+      },
     });
+  });
+
+  // D1b. Public: 1-Tap Neighbor Gratitude ("Dankjewel! 🙏")
+  app.post('/api/direct/spots/:slug/thank', (req, res) => {
+    const slug = String(req.params.slug ?? '').toLowerCase();
+    const spot = store.directSpots.find((s) => s.slug === slug);
+    if (!spot) {
+      res.status(404).json({ errorEn: 'Spot not found.' });
+      return;
+    }
+    spot.thanksCount = (spot.thanksCount ?? 0) + 1;
+    saveStore();
+    res.json({ ok: true, thanksCount: spot.thanksCount });
   });
 
   // D2. Public: Any Neighbor Can Add Their Own Spot to Share (No Manager Needed!)

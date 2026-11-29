@@ -6,6 +6,9 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
+  Heart,
   KeyRound,
   Lock,
   MessageCircle,
@@ -13,6 +16,7 @@ import {
   Phone,
   PlayCircle,
   Plus,
+  Search,
   Share2,
   ShieldCheck,
   Trash2,
@@ -63,6 +67,30 @@ function formatDateTime(iso: string, lang: Language): string {
   });
 }
 
+function isSpotExpired(spot: DirectShareSpotPublic): boolean {
+  if (spot.availabilityMode !== 'one_time' || !spot.availableUntilIso) return false;
+  const endMs = Date.parse(spot.availableUntilIso);
+  return Number.isFinite(endMs) && endMs < Date.now();
+}
+
+function isSpotAvailableOnDay(spot: DirectShareSpotPublic, dayIsoYmd: string): boolean {
+  if (!spot.active || isSpotExpired(spot)) return false;
+  if (spot.availabilityMode !== 'one_time') return true;
+  if (!spot.availableFromIso || !spot.availableUntilIso) return true;
+  const dayStart = Date.parse(`${dayIsoYmd}T00:00:00`);
+  const dayEnd = Date.parse(`${dayIsoYmd}T23:59:59`);
+  const sStart = Date.parse(spot.availableFromIso);
+  const sEnd = Date.parse(spot.availableUntilIso);
+  return sStart <= dayEnd && sEnd >= dayStart;
+}
+
+function getOffsetYmd(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function pickLocalizedError(data: Record<string, unknown> | null, lang: Language, fallback: string): string {
   if (!data) return fallback;
   if (lang === 'fa' && typeof data.errorFa === 'string') return data.errorFa;
@@ -80,6 +108,14 @@ export const DirectNeighborShareView: React.FC<Props> = ({
 }) => {
   const [spots, setSpots] = useState<DirectShareSpotPublic[]>([]);
   const [bookings, setBookings] = useState<DirectShareBookingPublic[]>([]);
+  const [communityStats, setCommunityStats] = useState<{ totalConfirmedBookings: number; totalThanks: number }>({
+    totalConfirmedBookings: 0,
+    totalThanks: 0,
+  });
+  const [finderDay, setFinderDay] = useState<'all' | 'today' | 'tomorrow' | 'day2' | 'custom'>('all');
+  const [customFinderDate, setCustomFinderDate] = useState(() => getOffsetYmd(1));
+  const [thankedSlugs, setThankedSlugs] = useState<Record<string, boolean>>({});
+  const [showPinText, setShowPinText] = useState(false);
   const [selectedSlug, setSelectedSlug] = useState<string>(initialSpotSlug || 'boston-177');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -184,6 +220,12 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       const fetchedSpots: DirectShareSpotPublic[] = Array.isArray(data.spots) ? data.spots : [];
       setSpots(fetchedSpots);
       setBookings(Array.isArray(data.bookings) ? data.bookings : []);
+      if (data.stats) {
+        setCommunityStats({
+          totalConfirmedBookings: Number(data.stats.totalConfirmedBookings || 0),
+          totalThanks: Number(data.stats.totalThanks || 0),
+        });
+      }
       if (fetchedSpots.length > 0) {
         setSelectedSlug((prev) =>
           fetchedSpots.some((s) => s.slug === prev)
@@ -216,17 +258,87 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     [spots, selectedSlug]
   );
 
-  // Auto-align booking start/end pickers to a one-time spot's exact available window
+  // Auto-align booking start/end pickers to a one-time spot's exact available window (clamped to maxHoursPerBooking!)
   useEffect(() => {
     if (
       activeSpot?.availabilityMode === 'one_time' &&
       activeSpot.availableFromIso &&
       activeSpot.availableUntilIso
     ) {
-      setStartLocal(toLocalDateTimeInputValue(new Date(activeSpot.availableFromIso)));
-      setEndLocal(toLocalDateTimeInputValue(new Date(activeSpot.availableUntilIso)));
+      const fromMs = Date.parse(activeSpot.availableFromIso);
+      const untilMs = Date.parse(activeSpot.availableUntilIso);
+      const maxMs = (activeSpot.fairUse?.maxHoursPerBooking || 24) * 3600e3;
+      const safeEndMs = Math.min(untilMs, fromMs + maxMs);
+      setStartLocal(toLocalDateTimeInputValue(new Date(fromMs)));
+      setEndLocal(toLocalDateTimeInputValue(new Date(safeEndMs)));
     }
-  }, [activeSpot?.id, activeSpot?.availabilityMode, activeSpot?.availableFromIso, activeSpot?.availableUntilIso]);
+  }, [
+    activeSpot?.id,
+    activeSpot?.availabilityMode,
+    activeSpot?.availableFromIso,
+    activeSpot?.availableUntilIso,
+    activeSpot?.fairUse?.maxHoursPerBooking,
+  ]);
+
+  const activeFinderYmd = useMemo(() => {
+    if (finderDay === 'today') return getOffsetYmd(0);
+    if (finderDay === 'tomorrow') return getOffsetYmd(1);
+    if (finderDay === 'day2') return getOffsetYmd(2);
+    if (finderDay === 'custom') return customFinderDate;
+    return null;
+  }, [finderDay, customFinderDate]);
+
+  const filteredFinderSpots = useMemo(() => {
+    if (!activeFinderYmd) {
+      // Show active non-expired spots first, paused/expired after
+      return [...spots].sort((a, b) => {
+        const aOk = a.active && !isSpotExpired(a) ? 0 : 1;
+        const bOk = b.active && !isSpotExpired(b) ? 0 : 1;
+        return aOk - bOk;
+      });
+    }
+    return spots.filter((s) => isSpotAvailableOnDay(s, activeFinderYmd));
+  }, [spots, activeFinderYmd]);
+
+  const handleThankSpot = async (slug: string) => {
+    if (thankedSlugs[slug]) return;
+    setThankedSlugs((prev) => ({ ...prev, [slug]: true }));
+    try {
+      await fetch(`/api/direct/spots/${encodeURIComponent(slug)}/thank`, { method: 'POST' });
+      await loadDirectData();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSelectSpotFromFinder = (s: DirectShareSpotPublic, scrollToForm = false) => {
+    setSelectedSlug(s.slug);
+    setBookSuccess(null);
+    setBookError(null);
+    setOwnerUnlocked(null);
+    setOwnerPinInput('');
+    setOwnerError(null);
+    if (activeFinderYmd && s.availabilityMode !== 'one_time') {
+      const start = new Date(`${activeFinderYmd}T11:00:00`);
+      const end = new Date(`${activeFinderYmd}T17:00:00`);
+      if (start.getTime() < Date.now()) {
+        const now = new Date();
+        now.setMinutes(0, 0, 0);
+        now.setHours(now.getHours() + 1);
+        const later = new Date(now.getTime() + 4 * 3600e3);
+        setStartLocal(toLocalDateTimeInputValue(now));
+        setEndLocal(toLocalDateTimeInputValue(later));
+      } else {
+        setStartLocal(toLocalDateTimeInputValue(start));
+        setEndLocal(toLocalDateTimeInputValue(end));
+      }
+    }
+    if (scrollToForm) {
+      setTimeout(() => {
+        document.getElementById('direct-booking-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
 
   const activeSpotBookings = useMemo(
     () =>
@@ -764,6 +876,144 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* INSTANT SPOT FINDER: Reach a free parking spot in 2 taps! */}
+      <section className="bg-white border border-[#E4DCF7] rounded-3xl p-4 sm:p-5 ps-card-shadow space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-[#F3EFFC] text-[#5A2FA8] flex items-center justify-center shrink-0">
+              <Search className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {t(lang, 'سریع پارکینگ آزاد پیدا کنید', 'Find a Free Spot Instantly', 'Snel een vrije plek vinden')}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {t(
+                  lang,
+                  `بوستون · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} پارکینگ فعال · ${communityStats.totalConfirmedBookings} همسایه کمک گرفته 🌿`,
+                  `Boston · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} active spots · ${communityStats.totalConfirmedBookings} neighbors helped 🌿`,
+                  `Boston · ${spots.filter((s) => s.active && !isSpotExpired(s)).length} actieve plekken · ${communityStats.totalConfirmedBookings} buren geholpen 🌿`
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', fa: 'همه', en: 'All', nl: 'Alle' },
+                { id: 'today', fa: 'امروز', en: 'Today', nl: 'Vandaag' },
+                { id: 'tomorrow', fa: 'فردا', en: 'Tomorrow', nl: 'Morgen' },
+                { id: 'day2', fa: 'پس‌فردا', en: '+2 days', nl: 'Overmorgen' },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setFinderDay(d.id)}
+                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors ${
+                  finderDay === d.id
+                    ? 'bg-[#6E41C4] text-white border-[#6E41C4]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {t(lang, d.fa, d.en, d.nl)}
+              </button>
+            ))}
+            <input
+              type="date"
+              aria-label={t(lang, 'انتخاب تاریخ', 'Pick date', 'Kies datum')}
+              value={customFinderDate}
+              onChange={(e) => {
+                setCustomFinderDate(e.target.value);
+                setFinderDay('custom');
+              }}
+              className={`h-[34px] px-2.5 text-xs font-semibold rounded-xl border ${
+                finderDay === 'custom'
+                  ? 'border-[#6E41C4] bg-[#F5F1FD] text-[#5A2FA8]'
+                  : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Instant Matching Spot Cards */}
+        {filteredFinderSpots.length === 0 ? (
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {t(
+                lang,
+                'برای این تاریخ هنوز پارکینگی ثبت نشده است.',
+                'No spots listed for this date yet.',
+                'Nog geen vrije plek op deze datum.'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFinderDay('all')}
+              className="text-[#5A2FA8] font-bold hover:underline"
+            >
+              {t(lang, 'نمایش همه پارکینگ‌ها', 'Show all spots', 'Toon alle plekken')}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {filteredFinderSpots.map((s) => {
+              const expired = isSpotExpired(s);
+              const usable = s.active && !expired;
+              const isSelected = activeSpot?.slug === s.slug;
+              const timeSummary =
+                s.availabilityMode === 'one_time' && s.availableFromIso && s.availableUntilIso
+                  ? `${formatDateTime(s.availableFromIso, lang)} → ${new Date(s.availableUntilIso).toLocaleTimeString(
+                      lang === 'fa' ? 'fa-IR' : lang === 'nl' ? 'nl-NL' : 'en-GB',
+                      { hour: '2-digit', minute: '2-digit' }
+                    )}`
+                  : t(lang, `همیشه آزاد · سقف ${s.fairUse.maxHoursPerBooking} ساعت`, `Always open · Max ${s.fairUse.maxHoursPerBooking}h`, `Doorlopend vrij · Max ${s.fairUse.maxHoursPerBooking}u`);
+
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => handleSelectSpotFromFinder(s, usable)}
+                  className={`text-start p-3 rounded-2xl border transition-all space-y-1.5 ${
+                    isSelected
+                      ? 'bg-[#F5F1FD] border-[#6E41C4] ring-1 ring-[#6E41C4]/30'
+                      : usable
+                        ? 'bg-white border-slate-200 hover:border-[#6E41C4]/50 hover:bg-slate-50/70'
+                        : 'bg-slate-50 border-slate-200/70 opacity-65'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          usable ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                      />
+                      {t(lang, `پلاک ${s.bayNumber}`, `Spot ${s.bayNumber}`, `Plek ${s.bayNumber}`)} · {s.floorOrZone}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        usable
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {expired
+                        ? t(lang, 'منقضی', 'Expired', 'Verlopen')
+                        : !s.active
+                          ? t(lang, 'متوقف', 'Paused', 'Gepauzeerd')
+                          : t(lang, 'رزرو →', 'Book →', 'Kies →')}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 truncate">{timeSummary}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Hero Banner */}
       {activeSpot && (
         <section className="relative overflow-hidden rounded-[28px] ps-hero-gradient text-white p-6 sm:p-8 shadow-[0_18px_42px_rgba(90,47,168,0.2)]">
@@ -943,8 +1193,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT: Instant Temporary Booking Form */}
           <form
+            id="direct-booking-form"
             onSubmit={handleBook}
-            className="lg:col-span-7 bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 ps-card-shadow space-y-5 overflow-hidden [&_input]:text-base sm:[&_input]:text-sm [&_input]:max-w-full [&_input]:min-w-0 [&_input]:box-border"
+            className="lg:col-span-7 bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 ps-card-shadow space-y-5 overflow-hidden scroll-mt-20 [&_input]:text-base sm:[&_input]:text-sm [&_input]:max-w-full [&_input]:min-w-0 [&_input]:box-border"
           >
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
@@ -1219,22 +1470,38 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     {bookSuccess.cancelCode}
                   </span>
                 </div>
-                {bookSuccess.ownerWhatsAppUrl && (
-                  <a
-                    href={bookSuccess.ownerWhatsAppUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {bookSuccess.ownerWhatsAppUrl && (
+                    <a
+                      href={bookSuccess.ownerWhatsAppUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      {t(
+                        lang,
+                        'ارسال پیام تأیید به واتساپ مالک',
+                        'Send WhatsApp Confirmation to Owner',
+                        'Stuur bevestiging naar eigenaar via WhatsApp'
+                      )}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={Boolean(thankedSlugs[activeSpot.slug])}
+                    onClick={() => handleThankSpot(activeSpot.slug)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100/60 text-xs font-bold disabled:opacity-60"
                   >
-                    <MessageCircle className="w-4 h-4" />
-                    {t(
-                      lang,
-                      'ارسال پیام تأیید به واتساپ مالک',
-                      'Send WhatsApp Confirmation to Owner',
-                      'Stuur bevestiging naar eigenaar via WhatsApp'
+                    <Heart className={`w-3.5 h-3.5 ${thankedSlugs[activeSpot.slug] ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    {thankedSlugs[activeSpot.slug]
+                      ? t(lang, 'تشکر ارسال شد 🙏', 'Thanks sent 🙏', 'Bedankje gestuurd 🙏')
+                      : t(lang, 'ارسال تشکر 🙏', 'Say Thanks 🙏', 'Bedankje sturen 🙏')}
+                    {(activeSpot.thanksCount ?? 0) > 0 && (
+                      <span className="font-mono text-[11px]">({activeSpot.thanksCount})</span>
                     )}
-                  </a>
-                )}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1435,14 +1702,25 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     </form>
                   ) : !ownerUnlocked ? (
                     <form onSubmit={handleUnlockOwner} className="space-y-3">
-                      <input
-                        type="password"
-                        required
-                        value={ownerPinInput}
-                        onChange={(e) => setOwnerPinInput(e.target.value)}
-                        placeholder={t(lang, 'پین مالک را وارد کنید', 'Enter Owner PIN', 'Voer eigenaar-pincode in')}
-                        className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showPinText ? 'text' : 'password'}
+                          autoComplete="one-time-code"
+                          required
+                          value={ownerPinInput}
+                          onChange={(e) => setOwnerPinInput(e.target.value)}
+                          placeholder={t(lang, 'پین مالک را وارد کنید', 'Enter Owner PIN', 'Voer eigenaar-pincode in')}
+                          className="w-full h-11 ps-3 pe-10 text-base sm:text-xs bg-white border border-slate-200 rounded-xl"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPinText((v) => !v)}
+                          aria-label={t(lang, 'نمایش پین', 'Toggle PIN visibility', 'Pincode tonen/verbergen')}
+                          className="absolute inset-y-0 end-0 px-3 flex items-center text-slate-400 hover:text-slate-700"
+                        >
+                          {showPinText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                       {ownerError && <div className="text-xs text-rose-700 font-medium">{ownerError}</div>}
                       <button
                         type="submit"

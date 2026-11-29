@@ -764,6 +764,7 @@ export interface DirectShareSpotPublic {
   availableUntilIso?: string;
   availabilityNote: string;
   active: boolean;
+  thanksCount?: number;
   fairUse: DirectShareFairUse;
   createdAt: string;
 }
