@@ -966,9 +966,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   const helped = communityStats.totalConfirmedBookings;
                   return t(
                     lang,
-                    `بوستون · ${activeCount} پارکینگ فعال · ${helped} همسایه کمک گرفته 🌿`,
-                    `Boston · ${activeCount} active ${activeCount === 1 ? 'spot' : 'spots'} · ${helped} ${helped === 1 ? 'neighbor' : 'neighbors'} helped 🌿`,
-                    `Boston · ${activeCount} ${activeCount === 1 ? 'actieve plek' : 'actieve plekken'} · ${helped} ${helped === 1 ? 'buur' : 'buren'} geholpen 🌿`
+                    `بوستون · ${activeCount} پارکینگ فعال · ${helped} همسایه کمک گرفته\u00A0🌿`,
+                    `Boston · ${activeCount} active ${activeCount === 1 ? 'spot' : 'spots'} · ${helped} ${helped === 1 ? 'neighbor' : 'neighbors'} helped\u00A0🌿`,
+                    `Boston · ${activeCount} ${activeCount === 1 ? 'actieve plek' : 'actieve plekken'} · ${helped} ${helped === 1 ? 'buur' : 'buren'} geholpen\u00A0🌿`
                   );
                 })()}
               </p>
@@ -1135,7 +1135,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     <CalendarClock className="w-3.5 h-3.5" />
                     <span>
                       {t(lang, 'فقط یک‌باره:', 'One-time window:', 'Eenmalig beschikbaar:')}{' '}
-                      {formatDateTime(activeSpot.availableFromIso, lang)} →{' '}
+                      {formatDateTime(activeSpot.availableFromIso, lang)} {dirArrow}{' '}
                       {formatDateTime(activeSpot.availableUntilIso, lang)}
                     </span>
                   </div>
@@ -1259,7 +1259,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   <CalendarClock className="w-4 h-4 shrink-0" />
                   <span>
                     {t(lang, 'بازه مجاز این پارکینگ:', 'Allowed window for this spot:', 'Beschikbaar tijdvak voor deze plek:')}{' '}
-                    {formatDateTime(activeSpot.availableFromIso, lang)} →{' '}
+                    {formatDateTime(activeSpot.availableFromIso, lang)} {dirArrow}{' '}
                     {formatDateTime(activeSpot.availableUntilIso, lang)}
                   </span>
                 </div>
@@ -2034,7 +2034,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                   <span className="text-[10px] font-bold uppercase text-slate-500">{b.status}</span>
                                 </div>
                                 <div className="text-[11px] text-slate-700">
-                                  {formatDateTime(b.startIso, lang)} → {formatDateTime(b.endIso, lang)}
+                                  {formatDateTime(b.startIso, lang)} {dirArrow} {formatDateTime(b.endIso, lang)}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                   <a
