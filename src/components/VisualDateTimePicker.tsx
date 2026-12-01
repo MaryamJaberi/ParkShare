@@ -364,7 +364,12 @@ export const VisualDateTimePicker: React.FC<VisualDateTimePickerProps> = ({
           <div className="flex flex-wrap gap-1.5">
             {durationOptions.map((hrs) => {
               const isSelected = Math.abs(currentDurationHours - hrs) < 0.05;
-              const label = lang === 'fa' ? `${hrs} ساعت` : lang === 'nl' ? `${hrs}u` : `${hrs}h`;
+              const label =
+                lang === 'fa'
+                  ? `${hrs.toLocaleString('fa-IR')} ساعت`
+                  : lang === 'nl'
+                    ? `${hrs}u`
+                    : `${hrs}h`;
               return (
                 <button
                   key={hrs}

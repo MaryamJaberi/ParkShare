@@ -1537,17 +1537,21 @@ export const DirectNeighborShareView: React.FC<Props> = ({
 
             {bookSuccess ? (
               <button
+                key="reset-booking-btn"
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setBookSuccess(null);
                   setBookError(null);
                 }}
-                className="w-full min-h-[46px] px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition-all"
+                className="w-full min-h-[46px] px-5 py-3 rounded-2xl bg-[#F3EFFC] hover:bg-[#E7DFFA] border border-[#DFD5F7] text-[#5A2FA8] text-sm font-bold transition-all"
               >
                 {t(lang, 'ثبت یک رزرو جدید دیگر', 'Make Another Booking', 'Nog een reservering maken')}
               </button>
             ) : (
               <button
+                key="submit-booking-btn"
                 type="submit"
                 disabled={submitting || !activeSpot.active}
                 className="w-full min-h-[48px] px-5 py-3 rounded-2xl ps-violet-btn text-white text-sm font-bold disabled:opacity-50 transition-all"
