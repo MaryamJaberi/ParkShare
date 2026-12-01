@@ -32,6 +32,7 @@ import {
 } from '../types/parkshare';
 import { t } from '../i18n/translations';
 import { trackEvent } from '../utils/analytics';
+import { VisualDateTimePicker } from './VisualDateTimePicker';
 
 interface Props {
   lang: Language;
@@ -1053,11 +1054,11 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   key={s.id}
                   type="button"
                   onClick={() => handleSelectSpotFromFinder(s, usable)}
-                  className={`text-start p-3 rounded-2xl border transition-all space-y-1.5 ${
+                  className={`text-start p-3.5 rounded-2xl border transition-all duration-150 space-y-1.5 ${
                     isSelected
-                      ? 'bg-[#F5F1FD] border-[#6E41C4] ring-1 ring-[#6E41C4]/30'
+                      ? 'bg-[#F5F1FD] border-[#6E41C4] ring-2 ring-[#6E41C4]/20 shadow-xs'
                       : usable
-                        ? 'bg-white border-slate-200 hover:border-[#6E41C4]/50 hover:bg-slate-50/70'
+                        ? 'bg-white border-slate-200/90 hover:border-[#6E41C4]/50 hover:bg-[#FAF8FE] hover:-translate-y-0.5 hover:shadow-xs'
                         : 'bg-slate-50 border-slate-200/70 opacity-65'
                   }`}
                 >
@@ -1072,16 +1073,20 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        usable
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-200 text-slate-600'
+                        isSelected && usable
+                          ? 'bg-[#6E41C4] text-white'
+                          : usable
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-600'
                       }`}
                     >
                       {expired
                         ? t(lang, 'منقضی', 'Expired', 'Verlopen')
                         : !s.active
                           ? t(lang, 'متوقف', 'Paused', 'Gepauzeerd')
-                          : t(lang, `رزرو ${dirArrow}`, `Book ${dirArrow}`, `Kies ${dirArrow}`)}
+                          : isSelected
+                            ? t(lang, 'انتخاب‌شده ✓', 'Selected ✓', 'Gekozen ✓')
+                            : t(lang, `رزرو ${dirArrow}`, `Book ${dirArrow}`, `Kies ${dirArrow}`)}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-600 truncate">{timeSummary}</div>
@@ -1094,7 +1099,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
 
       {/* Hero Banner */}
       {activeSpot && (
-        <section className="relative overflow-hidden rounded-[28px] ps-hero-gradient text-white p-6 sm:p-8 shadow-[0_18px_42px_rgba(90,47,168,0.2)]">
+        <section className="relative overflow-hidden rounded-[28px] ps-hero-gradient text-white p-6 sm:p-8 shadow-[0_20px_48px_rgba(90,47,168,0.22)]">
+          <div className="pointer-events-none absolute -top-20 -end-16 w-64 h-64 rounded-full bg-white/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -start-12 w-56 h-56 rounded-full bg-[#F46A46]/20 blur-3xl" />
           <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
             <div className="space-y-2.5 max-w-2xl">
               <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-white/90">
@@ -1251,112 +1258,31 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               </span>
             </div>
 
-            {/* Show exact allowed window right inside the form for one-time spots */}
-            {activeSpot.availabilityMode === 'one_time' &&
-              activeSpot.availableFromIso &&
-              activeSpot.availableUntilIso && (
-                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex flex-wrap items-center gap-1.5">
-                  <CalendarClock className="w-4 h-4 shrink-0" />
-                  <span>
-                    {t(lang, 'بازه مجاز این پارکینگ:', 'Allowed window for this spot:', 'Beschikbaar tijdvak voor deze plek:')}{' '}
-                    {formatDateTime(activeSpot.availableFromIso, lang)} {dirArrow}{' '}
-                    {formatDateTime(activeSpot.availableUntilIso, lang)}
-                  </span>
-                </div>
-              )}
-
-            {/* Quick Presets (Smart: adapts to one-time vs always-open spots!) */}
-            {activeSpot.availabilityMode === 'one_time' &&
-            activeSpot.availableFromIso &&
-            activeSpot.availableUntilIso ? (
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStartLocal(toLocalDateTimeInputValue(new Date(activeSpot.availableFromIso!)));
-                    setEndLocal(toLocalDateTimeInputValue(new Date(activeSpot.availableUntilIso!)));
-                  }}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950"
-                >
-                  {t(lang, 'انتخاب کل بازه آزاد این پارکینگ', 'Select full available window', 'Hele beschikbare tijdvak kiezen')}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-500">
-                  {t(lang, 'انتخاب سریع:', 'Quick pick:', 'Snel kiezen:')}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setQuickWindow(0, 14, 23)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                  >
-                    {t(lang, 'امروز ۱۴:۰۰–۲۳:۰۰', 'Today 14:00–23:00', 'Vandaag 14:00–23:00')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQuickWindow(1, 11, 18)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                  >
-                    {t(lang, 'فردا ۱۱:۰۰–۱۸:۰۰', 'Tomorrow 11:00–18:00', 'Morgen 11:00–18:00')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQuickWindow(1, 13, 13, true)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                  >
-                    {t(lang, 'شبانه‌روزی (۲۴ ساعت)', 'Full Day (24h)', 'Hele dag (24u)')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Start & End Date-Time */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
-              <label className="space-y-1.5 block min-w-0">
-                <span className="text-xs font-semibold text-slate-700">
-                  {t(lang, 'از تاریخ و ساعت', 'Start Date & Time', 'Begindatum & tijd')}
+            {/* Step 1: Visual Date, Time & Duration Picker */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-[#F3EFFC] text-[#5A2FA8] text-xs font-extrabold flex items-center justify-center shrink-0">
+                  1
                 </span>
-                <input
-                  type="datetime-local"
-                  required
-                  value={startLocal}
-                  onChange={(e) => setStartLocal(e.target.value)}
-                  className="w-full max-w-full min-w-0 box-border h-11 px-3 text-base sm:text-sm bg-white border border-slate-200 rounded-xl text-slate-900"
-                />
-              </label>
-              <label className="space-y-1.5 block min-w-0">
-                <span className="text-xs font-semibold text-slate-700">
-                  {t(lang, 'تا تاریخ و ساعت', 'End Date & Time', 'Einddatum & tijd')}
+                <span className="text-xs font-extrabold text-slate-900">
+                  {t(lang, 'چه زمانی به پارکینگ نیاز دارید؟', 'When do you need the spot?', 'Wanneer heeft u de plek nodig?')}
                 </span>
-                <input
-                  type="datetime-local"
-                  required
-                  value={endLocal}
-                  onChange={(e) => setEndLocal(e.target.value)}
-                  className="w-full max-w-full min-w-0 box-border h-11 px-3 text-base sm:text-sm bg-white border border-slate-200 rounded-xl text-slate-900"
-                />
-              </label>
+              </div>
+
+              <VisualDateTimePicker
+                lang={lang}
+                spot={activeSpot}
+                spotBookings={activeSpotBookings}
+                startLocal={startLocal}
+                endLocal={endLocal}
+                onChangeRange={(nextS, nextE) => {
+                  setStartLocal(nextS);
+                  setEndLocal(nextE);
+                }}
+                liveTimeCheck={liveTimeCheck}
+                hideLiveCheck={Boolean(bookSuccess)}
+              />
             </div>
-
-            {/* Live Instant Availability & Duration Pill */}
-            {liveTimeCheck && !bookSuccess && (
-              <div
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border ${
-                  liveTimeCheck.ok
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
-                }`}
-              >
-                <span>{liveTimeCheck.ok ? `✓ ${liveTimeCheck.message}` : `⚠ ${liveTimeCheck.message}`}</span>
-                {liveTimeCheck.durationText && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-white/80">
-                    {liveTimeCheck.durationText}
-                  </span>
-                )}
-              </div>
-            )}
 
             {/* Purpose */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1382,12 +1308,14 @@ export const DirectNeighborShareView: React.FC<Props> = ({
               ))}
             </div>
 
-            {/* Mandatory Contact Info for Spot Owner */}
-            <div className="p-4 rounded-2xl bg-[#F8F6FD] border border-[#E6E0F7] space-y-3.5">
-              <div className="flex items-start gap-2">
-                <UserCheck className="w-4 h-4 text-[#6E41C4] shrink-0 mt-0.5" />
+            {/* Step 2: Mandatory Contact Info for Spot Owner */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#F8F6FD] border border-[#E6E0F7] space-y-3.5">
+              <div className="flex items-start gap-2.5">
+                <span className="w-6 h-6 rounded-full bg-[#6E41C4] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
                 <div>
-                  <div className="text-xs font-bold text-slate-900">
+                  <div className="text-xs font-extrabold text-slate-900">
                     {t(
                       lang,
                       'اطلاعات تماس شما (فقط برای اشتراک با مالک پارکینگ)',
