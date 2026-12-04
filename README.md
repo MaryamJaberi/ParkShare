@@ -19,8 +19,8 @@ Runtime data is written to `data/parkshare-store.json`. It can hold residents' p
 ## Project docs
 
 - [STATUS.md](STATUS.md) — what is built, what is a prototype, known issues
-- [GOALS.md](GOALS.md) — **draft**, not yet approved by Maryam
-- [ROADMAP.md](ROADMAP.md) — placeholder until the goals are approved
+- [GOALS.md](GOALS.md) — goals (approved 2026-12-04)
+- [ROADMAP.md](ROADMAP.md) — milestones and issues with effort estimates
 - [docs/project-brief.fa.md](docs/project-brief.fa.md) — Maryam's brief (Persian): goal, status, next step
 - [docs/claude-code-prompt.md](docs/claude-code-prompt.md) — starter prompt and working rules for Claude Code (Persian)
 

@@ -2,7 +2,7 @@
 
 Last verified: 2026-12-04 (by reading the code on `main` at `de9d90c`; the app was not run and no tests were executed).
 
-> **Scope is not settled.** Maryam's brief ([`docs/project-brief.fa.md`](docs/project-brief.fa.md)) describes a simple tool for one residential building. The code also contains a much larger multi-building "federated network" prototype. This file describes what the code does; which scope is the real goal is an open question in [`GOALS.md`](GOALS.md).
+> **Scope (decided 2026-12-04): one building.** Maryam's brief ([`docs/project-brief.fa.md`](docs/project-brief.fa.md)) describes a simple tool for one residential building, and that is the goal (see [`GOALS.md`](GOALS.md)). The multi-building "federated network" code is a prototype and optional future scope. This file describes what the code does today.
 
 ## What It Is
 A web app (React front end + one Express server) for sharing parking spots between neighbours. It has two layers in one codebase:
