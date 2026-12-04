@@ -28,7 +28,7 @@ The larger multi-building "federated network" (managers, super admin, federation
 
 ## Questions for Maryam
 1. **Which scope is the real goal?** (a) the simple tool for one building from your brief, or (b) the federated network for many buildings (managers, super admin, federation, WhatsApp bot, city mobility) that the code and the portfolio text describe? If (a), should the extra parts stay in the code as a showcase, be hidden, or be removed later?
-2. Which link did you send to John (Gebauw Groep), where is it hosted (AI Studio / Cloud Run?), and did the building reply?
+2. Which link did you send to the building manager, where is it hosted (AI Studio / Cloud Run?), and did the building reply?
 3. Should the public Direct Share page require the residents whitelist (today anyone with the link can book or add a spot), and who keeps the whitelist up to date?
 
 ## Based on
