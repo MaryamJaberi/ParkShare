@@ -2949,6 +2949,27 @@ async function startServer() {
     }
 
     if (typeof req.body?.active === 'boolean') spot.active = req.body.active;
+    if (typeof req.body?.bayNumber === 'string' && req.body.bayNumber.trim().length >= 1) {
+      spot.bayNumber = req.body.bayNumber.trim().slice(0, 24);
+    }
+    if (typeof req.body?.floorOrZone === 'string' && req.body.floorOrZone.trim().length >= 1) {
+      spot.floorOrZone = req.body.floorOrZone.trim().slice(0, 24);
+    }
+    if (typeof req.body?.ownerDisplayName === 'string' && req.body.ownerDisplayName.trim().length >= 2) {
+      spot.ownerDisplayName = req.body.ownerDisplayName.trim().slice(0, 50);
+    }
+    if (typeof req.body?.newOwnerPin === 'string' && req.body.newOwnerPin.trim().length > 0) {
+      const nextPin = req.body.newOwnerPin.trim();
+      if (nextPin.length < 4) {
+        res.status(400).json({
+          errorNl: 'De nieuwe pincode moet minimaal 4 tekens bevatten.',
+          errorEn: 'New PIN must be at least 4 characters.',
+          errorFa: 'پین جدید باید حداقل ۴ کاراکتر باشد.',
+        });
+        return;
+      }
+      spot.ownerPinHash = hashPassword(nextPin);
+    }
     if (req.body?.accessModel === 'open_free' || req.body?.accessModel === 'sharers_free_others_paid') {
       spot.accessModel = req.body.accessModel;
       spot.isFree = spot.accessModel !== 'sharers_free_others_paid';

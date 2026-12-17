@@ -215,11 +215,20 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [ownerLoading, setOwnerLoading] = useState(false);
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [confirmDeleteSpot, setConfirmDeleteSpot] = useState(false);
+  const [ownerEditBay, setOwnerEditBay] = useState('');
+  const [ownerEditFloor, setOwnerEditFloor] = useState('');
+  const [ownerEditOwnerName, setOwnerEditOwnerName] = useState('');
+  const [ownerEditOwnerPhone, setOwnerEditOwnerPhone] = useState('');
+  const [ownerEditNote, setOwnerEditNote] = useState('');
+  const [ownerEditMaxHours, setOwnerEditMaxHours] = useState(24);
+  const [ownerEditMaxDays, setOwnerEditMaxDays] = useState(8);
+  const [ownerEditNewPin, setOwnerEditNewPin] = useState('');
   const [ownerEditMode, setOwnerEditMode] = useState<'always' | 'one_time'>('always');
   const [ownerEditAccessModel, setOwnerEditAccessModel] = useState<DirectShareAccessModel>('open_free');
   const [ownerEditHourlyEur, setOwnerEditHourlyEur] = useState(2);
   const [ownerEditFrom, setOwnerEditFrom] = useState(defaultStart);
   const [ownerEditUntil, setOwnerEditUntil] = useState(defaultEnd);
+  const [ownerSaving, setOwnerSaving] = useState(false);
   const [ownerSavedMsg, setOwnerSavedMsg] = useState<string | null>(null);
   const [ownerUnlocked, setOwnerUnlocked] = useState<{
     pin: string;
@@ -673,7 +682,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         setOwnerError(pickLocalizedError(data, lang, 'Error'));
         return;
       }
-      await loadDirectData();
+      await loadDirectData(true);
       // Immediately unlock owner view
       const unlockRes = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-panel`, {
         method: 'POST',
@@ -687,11 +696,35 @@ export const DirectNeighborShareView: React.FC<Props> = ({
           ownerPhone: unlockData.spot?.ownerPhone || '',
           bookings: unlockData.bookings || [],
         });
+        hydrateOwnerEditFields(unlockData.spot);
       }
     } catch {
       setOwnerError(t(lang, 'خطای شبکه.', 'Network error.', 'Netwerkfout.'));
     } finally {
       setOwnerLoading(false);
+    }
+  };
+
+  const hydrateOwnerEditFields = (spotData: any) => {
+    if (!spotData) return;
+    setOwnerEditBay(String(spotData.bayNumber || ''));
+    setOwnerEditFloor(String(spotData.floorOrZone || ''));
+    setOwnerEditOwnerName(String(spotData.ownerDisplayName || ''));
+    setOwnerEditOwnerPhone(String(spotData.ownerPhone || ''));
+    setOwnerEditNote(String(spotData.availabilityNote || ''));
+    setOwnerEditMaxHours(Number(spotData.fairUse?.maxHoursPerBooking || 24));
+    setOwnerEditMaxDays(Number(spotData.fairUse?.maxDaysPerMonthPerGuest || 8));
+    setOwnerEditNewPin('');
+    setOwnerEditMode(spotData.availabilityMode === 'one_time' ? 'one_time' : 'always');
+    setOwnerEditAccessModel(
+      spotData.accessModel === 'sharers_free_others_paid' ? 'sharers_free_others_paid' : 'open_free'
+    );
+    setOwnerEditHourlyEur(Number(spotData.nonSharerHourlyEur || 2));
+    if (spotData.availableFromIso) {
+      setOwnerEditFrom(toLocalDateTimeInputValue(new Date(spotData.availableFromIso)));
+    }
+    if (spotData.availableUntilIso) {
+      setOwnerEditUntil(toLocalDateTimeInputValue(new Date(spotData.availableUntilIso)));
     }
   };
 
@@ -716,17 +749,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         ownerPhone: data.spot?.ownerPhone || '',
         bookings: data.bookings || [],
       });
-      setOwnerEditMode(data.spot?.availabilityMode === 'one_time' ? 'one_time' : 'always');
-      setOwnerEditAccessModel(
-        data.spot?.accessModel === 'sharers_free_others_paid' ? 'sharers_free_others_paid' : 'open_free'
-      );
-      setOwnerEditHourlyEur(Number(data.spot?.nonSharerHourlyEur || 2));
-      if (data.spot?.availableFromIso) {
-        setOwnerEditFrom(toLocalDateTimeInputValue(new Date(data.spot.availableFromIso)));
-      }
-      if (data.spot?.availableUntilIso) {
-        setOwnerEditUntil(toLocalDateTimeInputValue(new Date(data.spot.availableUntilIso)));
-      }
+      hydrateOwnerEditFields(data.spot);
       setConfirmDeleteSpot(false);
       setOwnerSavedMsg(null);
     } catch {
@@ -739,21 +762,47 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const handleSaveOwnerAvailability = async () => {
     if (!activeSpot || !ownerUnlocked) return;
     setOwnerSavedMsg(null);
-    const res = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-settings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerPin: ownerUnlocked.pin,
-        availabilityMode: ownerEditMode,
-        availableFromIso: ownerEditMode === 'one_time' ? new Date(ownerEditFrom).toISOString() : undefined,
-        availableUntilIso: ownerEditMode === 'one_time' ? new Date(ownerEditUntil).toISOString() : undefined,
-        accessModel: ownerEditAccessModel,
-        nonSharerHourlyEur: ownerEditHourlyEur,
-      }),
-    });
-    if (res.ok) {
+    setOwnerError(null);
+    setOwnerSaving(true);
+    try {
+      const trimmedNewPin = ownerEditNewPin.trim();
+      const res = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownerPin: ownerUnlocked.pin,
+          bayNumber: ownerEditBay,
+          floorOrZone: ownerEditFloor,
+          ownerDisplayName: ownerEditOwnerName,
+          ownerPhone: ownerEditOwnerPhone,
+          availabilityNote: ownerEditNote,
+          fairUse: {
+            maxHoursPerBooking: ownerEditMaxHours,
+            maxDaysPerMonthPerGuest: ownerEditMaxDays,
+          },
+          newOwnerPin: trimmedNewPin || undefined,
+          availabilityMode: ownerEditMode,
+          availableFromIso: ownerEditMode === 'one_time' ? new Date(ownerEditFrom).toISOString() : undefined,
+          availableUntilIso: ownerEditMode === 'one_time' ? new Date(ownerEditUntil).toISOString() : undefined,
+          accessModel: ownerEditAccessModel,
+          nonSharerHourlyEur: ownerEditHourlyEur,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOwnerError(pickLocalizedError(data, lang, t(lang, 'خطا در ذخیره تغییرات.', 'Could not save changes.', 'Kan wijzigingen niet opslaan.')));
+        return;
+      }
+      if (trimmedNewPin.length >= 4) {
+        setOwnerUnlocked((prev) => (prev ? { ...prev, pin: trimmedNewPin, ownerPhone: ownerEditOwnerPhone } : prev));
+        setOwnerEditNewPin('');
+      }
       await loadDirectData(true);
-      setOwnerSavedMsg(t(lang, 'تنظیمات دسترسی ذخیره شد.', 'Availability updated.', 'Beschikbaarheid opgeslagen.'));
+      setOwnerSavedMsg(t(lang, 'تغییرات پارکینگ با موفقیت ذخیره شد ✓', 'Spot details saved ✓', 'Wijzigingen opgeslagen ✓'));
+    } catch {
+      setOwnerError(t(lang, 'خطای شبکه.', 'Network error.', 'Netwerkfout.'));
+    } finally {
+      setOwnerSaving(false);
     }
   };
 
@@ -2027,11 +2076,108 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      {/* Owner Availability Mode Switcher (One-time vs Always) */}
-                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
-                        <div className="font-bold text-slate-800">
-                          {t(lang, 'نوع دسترس‌پذیری پارکینگ:', 'Spot availability mode:', 'Beschikbaarheid aanpassen:')}
+                      {/* Owner Full Spot Editor (Details + Availability + Fair-Use + Policy) */}
+                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                        <div className="font-extrabold text-slate-900">
+                          {t(lang, 'ویرایش مشخصات پارکینگ من:', 'Edit my spot details:', 'Mijn plekgegevens aanpassen:')}
                         </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'شماره پارکینگ', 'Bay number', 'Pleknummer')}
+                            </span>
+                            <input
+                              type="text"
+                              value={ownerEditBay}
+                              onChange={(e) => setOwnerEditBay(e.target.value)}
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'طبقه', 'Floor', 'Verdieping')}
+                            </span>
+                            <input
+                              type="text"
+                              value={ownerEditFloor}
+                              onChange={(e) => setOwnerEditFloor(e.target.value)}
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'نام نمایشی مالک', 'Owner name', 'Uw naam')}
+                            </span>
+                            <input
+                              type="text"
+                              value={ownerEditOwnerName}
+                              onChange={(e) => setOwnerEditOwnerName(e.target.value)}
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'شماره واتساپ (اختیاری)', 'WhatsApp (optional)', 'WhatsApp (optioneel)')}
+                            </span>
+                            <input
+                              type="tel"
+                              value={ownerEditOwnerPhone}
+                              onChange={(e) => setOwnerEditOwnerPhone(e.target.value)}
+                              placeholder="+31 6 ..."
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                        </div>
+
+                        <label className="space-y-1 block">
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            {t(lang, 'توضیحات / یادداشت پارکینگ', 'Availability note', 'Toelichting / beschrijving')}
+                          </span>
+                          <input
+                            type="text"
+                            value={ownerEditNote}
+                            onChange={(e) => setOwnerEditNote(e.target.value)}
+                            className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                          />
+                        </label>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'سقف ساعت / رزرو', 'Max hours / stay', 'Max. uren / keer')}
+                            </span>
+                            <input
+                              type="number"
+                              min={2}
+                              max={72}
+                              value={ownerEditMaxHours}
+                              onChange={(e) => setOwnerEditMaxHours(Number(e.target.value))}
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'سقف روز / ماه', 'Max days / month', 'Max. dagen / maand')}
+                            </span>
+                            <input
+                              type="number"
+                              min={2}
+                              max={15}
+                              value={ownerEditMaxDays}
+                              onChange={(e) => setOwnerEditMaxDays(Number(e.target.value))}
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                          <div className="font-bold text-slate-800">
+                            {t(lang, 'نوع دسترس‌پذیری پارکینگ:', 'Spot availability mode:', 'Beschikbaarheid aanpassen:')}
+                          </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
@@ -2123,15 +2269,34 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                             </label>
                           )}
                         </div>
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="pt-2 border-t border-slate-200/80 space-y-1">
+                          <label className="space-y-1 block">
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {t(lang, 'تغییر پین مالک (اختیاری — خالی بگذارید اگر تغییر نمی‌دهید)', 'Change Owner PIN (optional — leave blank to keep)', 'Nieuwe pincode (optioneel — laat leeg om te behouden)')}
+                            </span>
+                            <input
+                              type="password"
+                              value={ownerEditNewPin}
+                              onChange={(e) => setOwnerEditNewPin(e.target.value)}
+                              placeholder="••••"
+                              className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </label>
+                        </div>
+                        {ownerError && <div className="text-[11px] text-rose-700 font-semibold">{ownerError}</div>}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           <button
                             type="button"
+                            disabled={ownerSaving}
                             onClick={handleSaveOwnerAvailability}
-                            className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold"
+                            className="min-h-[38px] px-4 py-1.5 rounded-xl ps-violet-btn text-white text-xs font-bold disabled:opacity-50"
                           >
-                            {t(lang, 'ذخیره تنظیمات', 'Save Settings', 'Instellingen opslaan')}
+                            {ownerSaving
+                              ? t(lang, 'در حال ذخیره...', 'Saving...', 'Opslaan...')
+                              : t(lang, 'ذخیره تغییرات پارکینگ', 'Save Spot Changes', 'Wijzigingen opslaan')}
                           </button>
-                          {ownerSavedMsg && <span className="text-[11px] font-semibold text-emerald-700">{ownerSavedMsg}</span>}
+                          {ownerSavedMsg && <span className="text-[11px] font-bold text-emerald-700">{ownerSavedMsg}</span>}
+                        </div>
                         </div>
                       </div>
 
