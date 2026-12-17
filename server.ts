@@ -3064,6 +3064,129 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // D8. Edit Booking Time OR Release Spot Early (Guest via cancelCode OR Owner via ownerPin)
+  app.patch('/api/direct/bookings/:id', (req, res) => {
+    const booking = store.directBookings.find((b) => b.id === req.params.id);
+    if (!booking || booking.status !== 'Confirmed') {
+      res.status(404).json({
+        errorNl: 'Actieve reservering niet gevonden.',
+        errorEn: 'Active booking not found.',
+        errorFa: 'رزرو فعال یافت نشد.',
+      });
+      return;
+    }
+    const spot = store.directSpots.find((s) => s.id === booking.spotId);
+    if (!spot) {
+      res.status(404).json({ errorEn: 'Spot not found.' });
+      return;
+    }
+
+    const cancelCode = String(req.body?.cancelCode ?? '').trim().toUpperCase();
+    const ownerPin = String(req.body?.ownerPin ?? '').trim();
+    const validGuest = Boolean(cancelCode && cancelCode === booking.cancelCode);
+    const validOwner = Boolean(ownerPin && spot.ownerPinHash && verifyPassword(ownerPin, spot.ownerPinHash));
+    if (!validGuest && !validOwner) {
+      res.status(403).json({
+        errorNl: 'Ongeldige code of eigenaar-pincode.',
+        errorEn: 'Invalid cancel code or owner PIN.',
+        errorFa: 'کد رزرو یا پین مالک نامعتبر است.',
+      });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const curStartMs = Date.parse(booking.startIso);
+    const curEndMs = Date.parse(booking.endIso);
+
+    // Mode A: 1-Tap Early Release ("Bezoek is eerder weg — plek nu vrijgeven!")
+    if (req.body?.releaseNow === true) {
+      if (nowMs <= curStartMs) {
+        booking.status = 'Cancelled';
+        saveStore();
+        res.json({ ok: true, action: 'cancelled', booking: toPublicDirectBooking(booking) });
+        return;
+      }
+      if (nowMs >= curEndMs) {
+        res.json({ ok: true, action: 'already_ended', booking: toPublicDirectBooking(booking) });
+        return;
+      }
+      booking.endIso = new Date(nowMs).toISOString();
+      if (booking.billingMode === 'paid_contribution') {
+        const hrs = Math.max(0.5, (nowMs - curStartMs) / (1000 * 60 * 60));
+        const rate = Number.isFinite(Number(spot.nonSharerHourlyEur)) ? Number(spot.nonSharerHourlyEur) : 2;
+        booking.estimatedEur = Math.round(Math.ceil(hrs) * rate * 100) / 100;
+      }
+      saveStore();
+      res.json({ ok: true, action: 'released_early', booking: toPublicDirectBooking(booking) });
+      return;
+    }
+
+    // Mode B: Adjust End Time (and optionally Start Time if booking hasn't started yet)
+    const nextStartMs =
+      req.body?.newStartIso && nowMs < curStartMs
+        ? Date.parse(String(req.body.newStartIso))
+        : curStartMs;
+    const nextEndMs = req.body?.newEndIso ? Date.parse(String(req.body.newEndIso)) : curEndMs;
+
+    if (!Number.isFinite(nextStartMs) || !Number.isFinite(nextEndMs) || nextEndMs <= nextStartMs) {
+      res.status(400).json({
+        errorNl: 'Kies een geldige eindtijd na de begintijd.',
+        errorEn: 'Please choose a valid end time after the start time.',
+        errorFa: 'لطفاً ساعت پایان معتبر و بعد از زمان شروع انتخاب کنید.',
+      });
+      return;
+    }
+
+    const nextDurationHours = (nextEndMs - nextStartMs) / (1000 * 60 * 60);
+    if (nextDurationHours > spot.fairUse.maxHoursPerBooking) {
+      res.status(403).json({
+        errorNl: `Maximaal ${spot.fairUse.maxHoursPerBooking} uur per reservering.`,
+        errorEn: `Maximum ${spot.fairUse.maxHoursPerBooking} hours per booking.`,
+        errorFa: `حداکثر ${spot.fairUse.maxHoursPerBooking} ساعت در هر رزرو مجاز است.`,
+      });
+      return;
+    }
+
+    if (spot.availabilityMode === 'one_time' && spot.availableFromIso && spot.availableUntilIso) {
+      const winStart = Date.parse(spot.availableFromIso);
+      const winEnd = Date.parse(spot.availableUntilIso);
+      if (nextStartMs < winStart || nextEndMs > winEnd) {
+        res.status(403).json({
+          errorNl: 'De nieuwe tijd valt buiten het eenmalige tijdvak van deze plek.',
+          errorEn: 'The updated time falls outside this spot’s one-time window.',
+          errorFa: 'زمان جدید خارج از بازه یک‌باره این پارکینگ است.',
+        });
+        return;
+      }
+    }
+
+    const conflict = store.directBookings.find(
+      (b) =>
+        b.id !== booking.id &&
+        b.spotId === spot.id &&
+        b.status === 'Confirmed' &&
+        nextStartMs < Date.parse(b.endIso) &&
+        nextEndMs > Date.parse(b.startIso)
+    );
+    if (conflict) {
+      res.status(409).json({
+        errorNl: 'De aangepaste tijd overlapt met een andere reservering op deze plek.',
+        errorEn: 'The updated time overlaps with another booking on this spot.',
+        errorFa: 'زمان جدید با یک رزرو دیگر تداخل دارد.',
+      });
+      return;
+    }
+
+    booking.startIso = new Date(nextStartMs).toISOString();
+    booking.endIso = new Date(nextEndMs).toISOString();
+    if (booking.billingMode === 'paid_contribution') {
+      const rate = Number.isFinite(Number(spot.nonSharerHourlyEur)) ? Number(spot.nonSharerHourlyEur) : 2;
+      booking.estimatedEur = Math.round(Math.ceil(nextDurationHours) * rate * 100) / 100;
+    }
+    saveStore();
+    res.json({ ok: true, action: 'updated', booking: toPublicDirectBooking(booking) });
+  });
+
   // Mount Vite middleware in dev or serve static dist in prod
   const distDir = path.resolve(process.cwd(), 'dist');
   const distIndex = path.join(distDir, 'index.html');
