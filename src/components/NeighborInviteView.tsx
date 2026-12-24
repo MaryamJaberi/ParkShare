@@ -42,7 +42,7 @@ interface Props {
   lang: Language;
   inviteToken: string;
   portalLabel: string;
-  /** Communities covered by this link (1 for single building, multiple for unified Vesteda org link) */
+  /** Communities covered by this link (1 for single building, multiple for unified Sample Housing org link) */
   scopedCommunities: Community[];
   scopedResources: Resource[];
   scopedRoster: BuildingRosterEntry[];
@@ -57,7 +57,7 @@ const HOURS = Array.from({ length: 19 }, (_, i) => (i + 6) * 60);
 const POLICY_LABELS: Record<AccessPolicyLevel, { fa: string; en: string }> = {
   residents_only: { fa: 'فقط ساکنان همین ساختمان', en: 'Residents of this building only' },
   residents_and_guests: { fa: 'ساکنان و مهمانان همین ساختمان', en: 'Residents & guests of this building' },
-  network_members: { fa: 'ساختمان‌های همکار Vesteda (بوستون + سیاتل)', en: 'Sister Vesteda buildings (Boston + Seattle)' },
+  network_members: { fa: 'ساختمان‌های همکار Sample Housing (بوستون + سیاتل)', en: 'Sister Sample Housing buildings (Boston + Seattle)' },
   public: { fa: 'کاربران خارجی / عمومی شهر', en: 'External / Public city users' },
 };
 
@@ -364,7 +364,7 @@ export const NeighborInviteView: React.FC<Props> = ({
                 dir="ltr"
                 value={authIdentifier}
                 onChange={(e) => setAuthIdentifier(e.target.value)}
-                placeholder="eva.bakker@boston-vesteda.nl"
+                placeholder="eva.bakker@boston-sample.test"
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>

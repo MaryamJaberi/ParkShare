@@ -731,8 +731,8 @@ export const ResidentAppView: React.FC<Props> = ({
           <p className="text-slate-600 leading-relaxed">
             {t(
               lang,
-              `اطلاعات شخصی شما داخل محیط رمزگذاری‌شده ${homeCommunity.nameFa} می‌ماند و هرگز برای همسایه‌های دیگر نمایش داده نمی‌شود.`,
-              `Your personal details stay inside ${homeCommunity.name}'s encrypted tenant and are never exposed to neighbors.`
+              `اطلاعات شخصی شما داخل فضای ${homeCommunity.nameFa} می‌ماند و هرگز برای همسایه‌های دیگر نمایش داده نمی‌شود.`,
+              `Your personal details stay inside ${homeCommunity.name}'s own space and are never exposed to neighbors.`
             )}
           </p>
 

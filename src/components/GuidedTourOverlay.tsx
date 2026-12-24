@@ -117,11 +117,11 @@ const MANAGER_TOUR_STEPS: TourStep[] = [
     titleEn: 'European Privacy (GDPR) & Cross-Building Sharing',
     titleNl: 'Europese Privacy (AVG) & Torenkoppeling',
     bodyFa:
-      'مدت نگهداری داده‌ها، چرخش کلید رمزگذاری هر ساختمان و اشتراک‌گذاری کنترل‌شده بین برج‌های بوستون و سیاتل را از اینجا تنظیم و گزارش‌گیری کنید.',
+      'مدت نگهداری داده‌ها، کد هر ساختمان و اشتراک‌گذاری کنترل‌شده بین برج‌های بوستون و سیاتل را از اینجا تنظیم و گزارش‌گیری کنید.',
     bodyEn:
-      'Configure data retention windows, per-building encryption keys, privacy audit logs, and optional cross-building federation between Boston and Seattle.',
+      'Configure data retention windows, per-building codes, privacy audit logs, and optional cross-building federation between Boston and Seattle.',
     bodyNl:
-      'Beheer bewaartermijnen, versleuteling per gebouw, AVG-auditlogs en optionele uitwisseling tussen Boston en Seattle.',
+      'Beheer bewaartermijnen, gebouwcodes, AVG-auditlogs en optionele uitwisseling tussen Boston en Seattle.',
     tipFa: 'هر زمان از علامت سوال (؟) بالا می‌توانید اینفوگرافیک کامل و پیام واتساپ مدیر را باز کنید.',
     tipEn: 'Tap the (?) icon in the top bar anytime for the full visual infographic & manager pitch.',
     tipNl: 'Tik altijd op het (?)-icoon bovenin voor de volledige infographic en het WhatsApp-bericht.',

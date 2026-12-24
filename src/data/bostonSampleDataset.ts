@@ -951,7 +951,7 @@ export function buildBostonResidenceSampleBundle(managerAccountId: string): {
     allowedUsagePolicies: ['residents_only', 'residents_and_guests', 'network_members'],
     allowPaidSharing: true,
     dataRetentionDays: 30,
-    dataResidencyRegion: 'محیط خصوصی و رمزگذاری‌شده ساختمان',
+    dataResidencyRegion: 'فضای جداگانه ساختمان',
     zeroPiiHashMode: true,
     fairUsePolicy: {
       maxHoursPerBooking: 12,

@@ -51,7 +51,7 @@ export function getManagerWhatsAppPitch(lang: Language): string {
 In plaats van tientallen losse berichten in de WhatsApp-groep ("Heeft iemand vandaag een plek vrij?"), regelt *ParkShare* alles overzichtelijk, veilig en volledig onder controle van het gebouwbeheer:
 
 1️⃣ *Alleen voor erkende bewoners (Whitelist):* Alleen bewoners op de officiële lijst van de beheerder kunnen inloggen — geen buitenstaanders.
-2️⃣ *100% Privacy (AVG/GDPR-proof):* Buren zien elkaars naam, huisnummer, telefoonnummer of e-mailadres nooit. Alle reserveringen zijn pseudoniem.
+2️⃣ *Privacy:* In de besloten omgeving zien buren elkaars naam, huisnummer, telefoonnummer of e-mailadres niet. Reserveringen staan daar onder een pseudoniem.
 3️⃣ *Vrijwillig gratis óf betaald delen:* De beheerder bepaalt de spelregels — alleen gratis delen of met een uurtarief + eerlijke limieten (max. uren/dagen) tegen misbruik.
 4️⃣ *Koppeling met onze WhatsApp-groep:* We kunnen ParkShare direct aan onze WhatsApp-groep koppelen via een privé-bot, zodat bewoners zelfs vanuit WhatsApp met één klik een plek kunnen zoeken of vrijgeven zonder de groep te vervuilen.
 5️⃣ *Klaar voor zowel Boston als Seattle:* Elke toren krijgt een eigen besloten omgeving (en als het beheer dat wil, kunnen Boston en Seattle onderling vrije plekken delen).
@@ -65,7 +65,7 @@ Ik laat het je graag in 2 minuten zien — je hebt als beheerder volledig overzi
 Instead of messy back-and-forth messages in a WhatsApp group ("Is anyone's parking spot free today?"), *ParkShare* organizes everything cleanly, securely, and fully under Building Management control:
 
 1️⃣ *Official Whitelist Only:* Only verified residents approved by the building manager can join — outsiders can never register or see spots.
-2️⃣ *European Privacy by Design:* Neighbors never see each other's name, unit number, phone, or email. All bookings stay pseudonymous.
+2️⃣ *Privacy:* In the signed-in part, neighbors do not see each other's name, unit number, phone, or email. Bookings there are shown under a pseudonym.
 3️⃣ *Manager-Controlled Rules (Free or Paid):* Management decides whether spots are shared free or at a capped hourly rate, plus fair-use limits (hourly/daily/monthly) to prevent permanent subletting.
 4️⃣ *Works Directly with Our WhatsApp Group:* We can connect ParkShare to our building WhatsApp group with a 1-on-1 private bot, so residents can request or book in seconds right from WhatsApp without spamming the group.
 5️⃣ *Ready for Both Boston & Seattle Towers:* Each building gets its own isolated space, and management can even allow cross-tower overflow sharing between Boston and Seattle if desired.
@@ -79,7 +79,7 @@ Happy to walk you through a quick 2-minute demo whenever convenient!`;
 به‌جای اینکه هر روز توی گروه واتساپ پیام‌های شلوغ ردوبدل بشه («کسی امروز جای پارکش خالیه؟»)، همه‌چیز خیلی تمیز و زیر نظر مستقیم مدیریت ساختمان انجام می‌شه:
 
 1️⃣ *ورود فقط با لیست رسمی مدیر:* هیچ فرد غریبه‌ای نمی‌تونه ثبت‌نام کنه یا ظرفیت پارکینگ‌ها رو ببینه؛ فقط ساکنانی که مدیر تایید کرده دسترسی دارن.
-2️⃣ *حفظ کامل حریم خصوصی (استاندارد اروپا):* اسم، شماره واحد، شماره تماس و ایمیل همسایه‌ها هرگز برای همدیگه نمایش داده نمی‌شه و تمام رزروها با کد ناشناس انجام می‌شه.
+2️⃣ *حریم خصوصی:* در بخش دارای ورود، همسایه‌ها اسم، شماره واحد، شماره تماس و ایمیل همدیگه رو نمی‌بینن و رزروها اونجا با کد ناشناس نشون داده می‌شه.
 3️⃣ *قوانین کاملاً دست مدیر ساختمانه:* مدیر تعیین می‌کنه اشتراک‌گذاری فقط رایگان باشه یا امکان اجاره موقت ساعتی (پولی) هم وجود داشته باشه؛ با سقف ساعتی، روزانه و ماهانه تا پارکینگ موقت تبدیل به اجاره دائمی نشه.
 4️⃣ *وصل می‌شه به همین گروه واتساپ:* با یک کلیک به گروه واتساپ ساختمان وصل می‌شه و از طریق بات خصوصی، ساکنان می‌تونن مستقیم از داخل واتساپ جای پارک پیدا کنن یا رزرو کنن، بدون اینکه گروه شلوغ بشه یا شماره‌ای لو بره.
 5️⃣ *قابل راه‌اندازی برای برج سیاتل هم هست:* هم برای ساختمان خودمون (بوستون) و هم برای برج *سیاتل* می‌شه فضای مجزا ساخت و حتی اگه مدیریت اجازه بده، در زمان کمبود جا، بین دو برج هم اشتراک‌گذاری کنترل‌شده انجام بشه.
@@ -218,7 +218,7 @@ export const HelpInfographicGuide: React.FC<Props> = ({
       title: t(lang, 'ساخت ساختمان بوستون و سیاتل', 'Set Up Boston & Seattle Towers', 'Boston & Seattle instellen'),
       subtitle: t(
         lang,
-        'برای هر برج فضای کاملاً مجزا و رمزگذاری‌شده بسازید و در صورت تمایل اشتراک‌گذاری بین دو برج را فعال کنید.',
+        'برای هر برج فضای کاملاً مجزا بسازید و در صورت تمایل اشتراک‌گذاری بین دو برج را فعال کنید.',
         'Create isolated workspaces per tower (Boston & Seattle) with optional cross-tower overflow sharing.',
         'Maak aparte omgevingen per toren (Boston & Seattle) met optioneel onderling delen.'
       ),

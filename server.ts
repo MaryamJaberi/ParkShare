@@ -141,7 +141,7 @@ function createDefaultBoston177Spot(): StoredDirectSpot {
     buildingName: 'Boston Residence',
     bayNumber: '177',
     floorOrZone: 'P5',
-    ownerDisplayName: 'Maryam (P5 · Plek 177)',
+    ownerDisplayName: 'Eigenaar (P5 · Plek 177)',
     isFree: true,
     availabilityNote: 'Volledig beschikbaar voor tijdelijk gebruik / visite (gratis voor buren)',
     active: true,
@@ -171,47 +171,43 @@ function createEmptyStore(): ParkShareStore {
 }
 
 function loadStore(): ParkShareStore {
+  let raw: string;
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(STORE_PATH)) {
-      const empty = createEmptyStore();
-      fs.writeFileSync(STORE_PATH, JSON.stringify(empty, null, 2), 'utf8');
-      return empty;
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<ParkShareStore>;
-    const merged: ParkShareStore = { ...createEmptyStore(), ...parsed };
-    if (!Array.isArray(merged.directSpots) || merged.directSpots.length === 0) {
-      merged.directSpots = [createDefaultBoston177Spot()];
-    } else {
-      const b177 = merged.directSpots.find((s) => s.slug === 'boston-177');
-      if (!b177) {
-        merged.directSpots.unshift(createDefaultBoston177Spot());
-      } else if (b177.floorOrZone === 'P1') {
-        b177.floorOrZone = 'P5';
-        if (b177.ownerDisplayName === 'Maryam (Plek 177)') {
-          b177.ownerDisplayName = 'Maryam (P5 · Plek 177)';
-        }
-      }
-      // Clean up accidental duplicate boston-204-2 requested by owner
-      const beforeLen = merged.directSpots.length;
-      merged.directSpots = merged.directSpots.filter((s) => s.slug !== 'boston-204-2');
-      if (merged.directSpots.length !== beforeLen) {
-        try {
-          fs.writeFileSync(STORE_PATH, JSON.stringify(merged, null, 2), 'utf8');
-        } catch {
-          // ignore
-        }
-      }
-    }
-    if (!Array.isArray(merged.directBookings)) {
-      merged.directBookings = [];
-    }
-    return merged;
+    raw = fs.readFileSync(STORE_PATH, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    const empty = createEmptyStore();
+    writeStoreFile(empty);
+    return empty;
+  }
+
+  let parsed: Partial<ParkShareStore>;
+  try {
+    parsed = JSON.parse(raw) as Partial<ParkShareStore>;
   } catch {
+    // Keep the unreadable file for recovery; the next save would otherwise overwrite it.
+    const keptPath = `${STORE_PATH}.unreadable-${Date.now()}`;
+    fs.renameSync(STORE_PATH, keptPath);
+    console.error(`Data file could not be read. It was kept as ${keptPath}; starting with an empty store.`);
     return createEmptyStore();
+  }
+
+  // The default spot is only added to a brand-new store, so a deleted spot stays deleted.
+  const merged: ParkShareStore = { ...createEmptyStore(), directSpots: [], ...parsed };
+  if (!Array.isArray(merged.directSpots)) merged.directSpots = [];
+  if (!Array.isArray(merged.directBookings)) merged.directBookings = [];
+  return merged;
+}
+
+// Write to a temporary file first, so a crash halfway never leaves a broken data file.
+function writeStoreFile(data: ParkShareStore): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch (err) {
+    console.error('Could not save the data file:', (err as Error).message);
   }
 }
 
@@ -219,14 +215,7 @@ let store: ParkShareStore = loadStore();
 const sessions = new Map<string, SessionInfo>();
 
 function saveStore(): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
-  } catch {
-    // Ignore disk write failure in read-only environments
-  }
+  writeStoreFile(store);
 }
 
 function hashPassword(password: string): string {
@@ -249,7 +238,7 @@ function normalizePhone(val: string): string {
 }
 
 function nowCet(): string {
-  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' CET';
+  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) + ' CET';
 }
 
 function createSession(account: StoredAccount): SessionInfo {
@@ -272,6 +261,85 @@ interface AuthedRequest extends Request {
   rawBody?: Buffer;
 }
 
+// A resident loses access as soon as the manager revokes their whitelist entry.
+function isResidentRevoked(who: { role: string; userId?: string; communityId?: string }): boolean {
+  if (who.role !== 'resident') return false;
+  const profile = store.users.find((u) => u.id === who.userId);
+  if (!profile) return false;
+  const matches = store.rosterEntries.filter(
+    (e) =>
+      e.communityId === who.communityId &&
+      e.unitNumber === profile.unitNumber &&
+      e.phone === profile.phone &&
+      e.email === profile.email
+  );
+  return matches.length > 0 && matches.every((e) => e.status === 'revoked');
+}
+
+// In-memory rate limiter: at most `max` hits per key inside the time window.
+class RateLimiter {
+  private hits = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private readonly max: number,
+    private readonly windowMs: number
+  ) {}
+
+  isBlocked(key: string): boolean {
+    const entry = this.hits.get(key);
+    return Boolean(entry && entry.resetAt > Date.now() && entry.count >= this.max);
+  }
+
+  add(key: string): void {
+    const now = Date.now();
+    if (this.hits.size > 10_000) {
+      for (const [k, v] of this.hits) if (v.resetAt <= now) this.hits.delete(k);
+    }
+    const entry = this.hits.get(key);
+    if (!entry || entry.resetAt <= now) this.hits.set(key, { count: 1, resetAt: now + this.windowMs });
+    else entry.count += 1;
+  }
+}
+
+function sendTooMany(res: Response): void {
+  res.status(429).json({
+    code: 'TOO_MANY_REQUESTS',
+    errorNl: 'Te veel pogingen. Probeer het later opnieuw.',
+    errorEn: 'Too many attempts. Please try again later.',
+    errorFa: 'تعداد تلاش‌ها زیاد بود. لطفاً کمی بعد دوباره امتحان کنید.',
+  });
+}
+
+function limitByIp(max: number, windowMs: number) {
+  const limiter = new RateLimiter(max, windowMs);
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const key = req.ip ?? 'unknown';
+    if (limiter.isBlocked(key)) {
+      sendTooMany(res);
+      return;
+    }
+    limiter.add(key);
+    next();
+  };
+}
+
+const MINUTE = 60_000;
+const DIRECT_WRITES_PER_10_MIN = 30;
+const AUTH_ATTEMPTS_PER_15_MIN = 20;
+
+// Wrong owner PINs and cancel codes: per visitor, and in total per spot or booking.
+const wrongCodePerVisitor = new RateLimiter(8, 15 * MINUTE);
+const wrongCodePerTarget = new RateLimiter(50, 60 * MINUTE);
+
+function tooManyWrongCodes(req: Request, targetId: string): boolean {
+  return wrongCodePerVisitor.isBlocked(`${targetId}|${req.ip}`) || wrongCodePerTarget.isBlocked(targetId);
+}
+
+function noteWrongCode(req: Request, targetId: string): void {
+  wrongCodePerVisitor.add(`${targetId}|${req.ip}`);
+  wrongCodePerTarget.add(targetId);
+}
+
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -280,7 +348,8 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
   }
   const token = authHeader.slice(7).trim();
   const session = sessions.get(token);
-  if (!session) {
+  if (!session || isResidentRevoked(session)) {
+    sessions.delete(token);
     res.status(401).json({ error: 'Invalid or expired session' });
     return;
   }
@@ -344,7 +413,10 @@ function resolveScopedCommunities(inviteToken: string): Community[] {
     const comm = store.communities.find((c) => c.id === inv.communityId);
     return comm ? [comm] : [];
   }
-  const direct = store.communities.find((c) => inviteToken === `join-${c.id}`);
+  // Fallback link, only for a building without its own invite link (so pausing a link really closes it).
+  const direct = store.communities.find(
+    (c) => inviteToken === `join-${c.id}` && !store.inviteLinks.some((l) => l.communityId === c.id)
+  );
   return direct ? [direct] : [];
 }
 
@@ -377,6 +449,15 @@ function getManagerCommunityIds(accountId: string): Set<string> {
       .filter((c) => c.managerAccountId === accountId || (!c.managerAccountId && accountId === firstManagerId))
       .map((c) => c.id)
   );
+}
+
+// Buildings this account may act in: a manager's own, or a resident's home and connected buildings.
+function canUseCommunity(session: SessionInfo, communityId: string): boolean {
+  if (session.role === 'super_admin') return true;
+  if (session.role === 'manager') return getManagerCommunityIds(session.accountId).has(communityId);
+  const home = store.communities.find((c) => c.id === session.communityId);
+  if (!home) return false;
+  return home.id === communityId || (home.federationEnabled && home.connectedCommunityIds.includes(communityId));
 }
 
 function buildAdminOverview(): AdminOverviewPayload {
@@ -748,6 +829,9 @@ async function sendMetaWhatsAppReply(
 
 async function startServer() {
   const app = express();
+  // Hosts such as Cloud Run put one proxy in front of the app; without this, every visitor has the same IP.
+  // Set TRUST_PROXY_HOPS=0 when the app is reached directly.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.use(
     express.json({
       limit: '2mb',
@@ -756,6 +840,13 @@ async function startServer() {
       },
     })
   );
+
+  app.use(
+    ['/api/auth/login', '/api/auth/setup-admin', '/api/auth/setup-manager', '/api/auth/register-manager', '/api/auth/register-resident', '/api/invite/verify'],
+    limitByIp(AUTH_ATTEMPTS_PER_15_MIN, 15 * MINUTE)
+  );
+  const limitDirectWrites = limitByIp(DIRECT_WRITES_PER_10_MIN, 10 * MINUTE);
+  app.use('/api/direct', (req, res, next) => (req.method === 'GET' ? next() : limitDirectWrites(req, res, next)));
 
   // 1. Public Auth Status (Zero PII)
   app.get('/api/auth/status', (_req, res) => {
@@ -773,6 +864,13 @@ async function startServer() {
       res.status(403).json({
         errorFa: 'حساب مدیریت کل از طریق تنظیمات سرور پیکربندی شده است؛ لطفاً مستقیماً وارد شوید.',
         errorEn: 'Platform admin credentials are managed via server environment variables. Please sign in directly.',
+      });
+      return;
+    }
+    if (process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start') {
+      res.status(403).json({
+        errorFa: 'روی سرور اصلی، حساب مدیریت کل فقط با SUPER_ADMIN_USERNAME و SUPER_ADMIN_PASSWORD در تنظیمات سرور ساخته می‌شود.',
+        errorEn: 'On a live server the platform admin is set with SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD in the server settings.',
       });
       return;
     }
@@ -938,6 +1036,14 @@ async function startServer() {
       res.status(401).json({
         errorFa: 'نام کاربری یا رمز عبور اشتباه است.',
         errorEn: 'Invalid username or password.',
+      });
+      return;
+    }
+
+    if (isResidentRevoked(account)) {
+      res.status(403).json({
+        errorFa: 'دسترسی شما توسط مدیر ساختمان غیرفعال شده است.',
+        errorEn: 'Your access has been revoked by the building manager.',
       });
       return;
     }
@@ -1293,6 +1399,15 @@ async function startServer() {
       return;
     }
 
+    if (store.communities.some((c) => c.id === community.id)) {
+      res.status(409).json({ error: 'A building with this id already exists' });
+      return;
+    }
+    if (initialInvite && store.inviteLinks.some((l) => l.id === initialInvite.id || l.token === initialInvite.token)) {
+      res.status(409).json({ error: 'This invite link already exists' });
+      return;
+    }
+
     const ownedIds = getManagerCommunityIds(req.session!.accountId);
     const allowedConnectedIds = (community.connectedCommunityIds ?? []).filter((cid) => ownedIds.has(cid));
     const ownedCommunity: Community = {
@@ -1321,8 +1436,8 @@ async function startServer() {
       communityId: ownedCommunity.id,
       timestamp: nowCet(),
       category: 'pii_masked',
-      summaryFa: `محیط امن و رمزگذاری‌شده ساختمان «${ownedCommunity.nameFa}» ایجاد شد.`,
-      summaryEn: `Encrypted private tenant created for "${ownedCommunity.name}".`,
+      summaryFa: `فضای جداگانهٔ ساختمان «${ownedCommunity.nameFa}» ایجاد شد.`,
+      summaryEn: `Separate building space created for "${ownedCommunity.name}".`,
       proofTag: 'TENANT-ISOLATED',
     });
     saveStore();
@@ -1472,7 +1587,7 @@ async function startServer() {
     res.json(buildScopedStateForSession(req.session!));
   });
 
-  // 11. Manager: Rotate Encryption Key (CMK)
+  // 11. Manager: Renew Building Code (a display label; stored data is not encrypted by the app)
   app.post('/api/manager/buildings/:id/rotate-key', requireAuth, requireManager, (req: AuthedRequest, res) => {
     const id = req.params.id;
     const ownedIds = getManagerCommunityIds(req.session!.accountId);
@@ -1494,8 +1609,8 @@ async function startServer() {
       communityId: id,
       timestamp: nowCet(),
       category: 'key_rotated',
-      summaryFa: `کلید رمزگذاری ساختمان با موفقیت تعویض شد (${suffix}).`,
-      summaryEn: `Building encryption key rotated (${suffix}).`,
+      summaryFa: `کد ساختمان تعویض شد (${suffix}).`,
+      summaryEn: `Building code renewed (${suffix}).`,
       proofTag: 'KEY-ROTATED',
     });
     saveStore();
@@ -1525,9 +1640,15 @@ async function startServer() {
     const existingKeys = new Set(
       store.rosterEntries.map((e) => `${e.communityId}:${e.bayCode.toUpperCase()}`)
     );
-    const uniqueNew = validEntries.filter(
-      (e) => e.bayCode && !existingKeys.has(`${communityId}:${e.bayCode.toUpperCase()}`)
-    );
+    const existingEntryIds = new Set(store.rosterEntries.map((e) => e.id));
+    // The building comes from the checked URL, never from the entry itself.
+    const uniqueNew = validEntries
+      .filter((e) => e.bayCode && !existingKeys.has(`${communityId}:${e.bayCode.toUpperCase()}`))
+      .map((e) => ({
+        ...e,
+        communityId,
+        id: !e.id || existingEntryIds.has(e.id) ? `ros-${crypto.randomUUID()}` : e.id,
+      }));
     store.rosterEntries = [...uniqueNew, ...store.rosterEntries];
 
     const existingResCodes = new Set(
@@ -1933,6 +2054,11 @@ async function startServer() {
       res.status(400).json({ error: 'Missing resourceId or communityId' });
       return;
     }
+    const reviewed = store.resources.find((r) => r.id === body.resourceId);
+    if (!reviewed || reviewed.communityId !== body.communityId || !canUseCommunity(req.session!, reviewed.communityId)) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
     store.reviews.unshift({
       id: `rev-${Date.now()}`,
       reservationId: String(body.reservationId ?? ''),
@@ -1952,6 +2078,10 @@ async function startServer() {
   // 19. Authenticated: Extended Coordination Request
   app.post('/api/extended-requests', requireAuth, (req: AuthedRequest, res) => {
     const body = req.body as Omit<ExtendedParkingRequest, 'id' | 'status' | 'createdAt'>;
+    if (!body?.communityId || !canUseCommunity(req.session!, body.communityId)) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
     const reqUserId = req.session!.role === 'resident' ? req.session!.userId! : body.requesterId;
     store.extendedRequests.unshift({
       ...body,
@@ -2001,7 +2131,8 @@ async function startServer() {
 
   // 22. Authenticated: Log Privacy Export
   app.post('/api/privacy/log-export', requireAuth, (req: AuthedRequest, res) => {
-    const { communityId, actorLabel } = req.body ?? {};
+    const { communityId: requestedId, actorLabel } = req.body ?? {};
+    const communityId = canUseCommunity(req.session!, String(requestedId)) ? requestedId : req.session!.communityId;
     store.privacyAudits.unshift({
       id: `aud-ex-${Date.now()}`,
       communityId: String(communityId || 'system'),
@@ -2661,6 +2792,15 @@ async function startServer() {
       res.status(404).json({ errorNl: 'Parkeerplek niet gevonden.', errorEn: 'Spot not found.', errorFa: 'پارکینگ یافت نشد.' });
       return;
     }
+    if (!spot.ownerPinHash) {
+      res.status(409).json({
+        code: 'OWNER_NOT_SET',
+        errorNl: 'De eigenaar heeft deze plek nog niet geactiveerd met een pincode.',
+        errorEn: 'The owner has not activated this spot with a PIN yet.',
+        errorFa: 'مالک هنوز این پارکینگ را با پین فعال نکرده است.',
+      });
+      return;
+    }
     if (!spot.active) {
       res.status(409).json({
         errorNl: 'Deze parkeerplek is momenteel tijdelijk gepauzeerd door de eigenaar.',
@@ -2882,8 +3022,8 @@ async function startServer() {
       `Hoi ${spot.ownerDisplayName}, ik heb zojuist plek ${spot.bayNumber} (${spot.buildingName}) gereserveerd via ParkShare.\n` +
         `Naam: ${cleanName} (Woning ${cleanUnit})\n` +
         `Tel: ${cleanPhoneRaw}\n` +
-        `Van: ${new Date(startMs).toLocaleString('nl-NL')}\n` +
-        `Tot: ${new Date(endMs).toLocaleString('nl-NL')}` +
+        `Van: ${new Date(startMs).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' })}\n` +
+        `Tot: ${new Date(endMs).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' })}` +
         (cleanNote ? `\nNotitie: ${cleanNote}` : '')
     );
 
@@ -2914,7 +3054,12 @@ async function startServer() {
     }
 
     const pin = String(req.body?.ownerPin ?? '').trim();
+    if (tooManyWrongCodes(req, spot.id)) {
+      sendTooMany(res);
+      return;
+    }
     if (!verifyPassword(pin, spot.ownerPinHash)) {
+      noteWrongCode(req, spot.id);
       res.status(401).json({
         errorNl: 'Onjuiste pincode.',
         errorEn: 'Incorrect owner PIN.',
@@ -2943,9 +3088,37 @@ async function startServer() {
       return;
     }
     const pin = String(req.body?.ownerPin ?? '').trim();
+    if (tooManyWrongCodes(req, spot.id)) {
+      sendTooMany(res);
+      return;
+    }
     if (!verifyPassword(pin, spot.ownerPinHash)) {
+      noteWrongCode(req, spot.id);
       res.status(401).json({ errorNl: 'Onjuiste pincode.', errorEn: 'Incorrect owner PIN.', errorFa: 'پین اشتباه است.' });
       return;
+    }
+
+    // Check everything first, so a refused change leaves the spot as it was.
+    const requestedPin = typeof req.body?.newOwnerPin === 'string' ? req.body.newOwnerPin.trim() : '';
+    if (requestedPin.length > 0 && requestedPin.length < 4) {
+      res.status(400).json({
+        errorNl: 'De nieuwe pincode moet minimaal 4 tekens bevatten.',
+        errorEn: 'New PIN must be at least 4 characters.',
+        errorFa: 'پین جدید باید حداقل ۴ کاراکتر باشد.',
+      });
+      return;
+    }
+    if (req.body?.availabilityMode === 'one_time') {
+      const fromMs = Date.parse(String(req.body?.availableFromIso ?? ''));
+      const untilMs = Date.parse(String(req.body?.availableUntilIso ?? ''));
+      if (!Number.isFinite(fromMs) || !Number.isFinite(untilMs) || untilMs <= fromMs) {
+        res.status(400).json({
+          errorNl: 'Kies voor een eenmalige aanbieding een geldige begin- en einddatum/tijd.',
+          errorEn: 'For a one-time offer, please choose a valid start and end date/time.',
+          errorFa: 'برای اشتراک‌گذاری یک‌باره، تاریخ و ساعت شروع و پایان معتبر انتخاب کنید.',
+        });
+        return;
+      }
     }
 
     if (typeof req.body?.active === 'boolean') spot.active = req.body.active;
@@ -2960,14 +3133,6 @@ async function startServer() {
     }
     if (typeof req.body?.newOwnerPin === 'string' && req.body.newOwnerPin.trim().length > 0) {
       const nextPin = req.body.newOwnerPin.trim();
-      if (nextPin.length < 4) {
-        res.status(400).json({
-          errorNl: 'De nieuwe pincode moet minimaal 4 tekens bevatten.',
-          errorEn: 'New PIN must be at least 4 characters.',
-          errorFa: 'پین جدید باید حداقل ۴ کاراکتر باشد.',
-        });
-        return;
-      }
       spot.ownerPinHash = hashPassword(nextPin);
     }
     if (req.body?.accessModel === 'open_free' || req.body?.accessModel === 'sharers_free_others_paid') {
@@ -3029,7 +3194,12 @@ async function startServer() {
       return;
     }
     const pin = String(req.body?.ownerPin ?? '').trim();
+    if (tooManyWrongCodes(req, spot.id)) {
+      sendTooMany(res);
+      return;
+    }
     if (!verifyPassword(pin, spot.ownerPinHash)) {
+      noteWrongCode(req, spot.id);
       res.status(401).json({
         errorNl: 'Onjuiste pincode.',
         errorEn: 'Incorrect owner PIN.',
@@ -3069,9 +3239,15 @@ async function startServer() {
     const cancelCode = String(req.body?.cancelCode ?? '').trim().toUpperCase();
     const ownerPin = String(req.body?.ownerPin ?? '').trim();
 
+    const target = booking.spotId;
+    if (tooManyWrongCodes(req, target)) {
+      sendTooMany(res);
+      return;
+    }
     const validGuest = Boolean(cancelCode && cancelCode === booking.cancelCode);
     const validOwner = Boolean(ownerPin && spot?.ownerPinHash && verifyPassword(ownerPin, spot.ownerPinHash));
     if (!validGuest && !validOwner) {
+      noteWrongCode(req, target);
       res.status(403).json({
         errorNl: 'Ongeldige annuleringscode of pincode.',
         errorEn: 'Invalid cancellation code or owner PIN.',
@@ -3104,9 +3280,15 @@ async function startServer() {
 
     const cancelCode = String(req.body?.cancelCode ?? '').trim().toUpperCase();
     const ownerPin = String(req.body?.ownerPin ?? '').trim();
+    const target = booking.spotId;
+    if (tooManyWrongCodes(req, target)) {
+      sendTooMany(res);
+      return;
+    }
     const validGuest = Boolean(cancelCode && cancelCode === booking.cancelCode);
     const validOwner = Boolean(ownerPin && spot.ownerPinHash && verifyPassword(ownerPin, spot.ownerPinHash));
     if (!validGuest && !validOwner) {
+      noteWrongCode(req, target);
       res.status(403).json({
         errorNl: 'Ongeldige code of eigenaar-pincode.',
         errorEn: 'Invalid cancel code or owner PIN.',

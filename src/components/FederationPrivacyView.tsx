@@ -41,36 +41,36 @@ interface Props {
 
 const TRUST_PILLARS = [
   {
-    titleFa: '۱. معماری قابل راستی‌آزمایی، نه صرفاً وعده',
-    titleEn: '1. Verifiable Architecture, Not Blind Promises',
+    titleFa: '۱. داده‌های هر ساختمان جداست',
+    titleEn: '1. Each Building’s Data Is Separate',
     descFa:
-      'اطلاعات هر ساختمان به‌صورت کاملاً جداگانه و رمزگذاری‌شده نگهداری می‌شود و هیچ ساختمانی به داده‌های ساختمان دیگر دسترسی ندارد.',
+      'مدیر هر ساختمان فقط داده‌های ساختمان خودش را می‌بیند. داده‌ها در یک فایل روی سرور برنامه‌اند و خود برنامه آن فایل را رمزگذاری نمی‌کند.',
     descEn:
-      'Every building tenant is isolated and encrypted independently — no building can ever access another building’s data.',
+      'Managers see only their own building’s data. The data sits in one file on the app’s server; the app itself does not encrypt that file.',
   },
   {
     titleFa: '۲. اشتراک‌گذاری بدون نمایش اطلاعات شخصی',
     titleEn: '2. Zero Personal Info Shared with Neighbors',
     descFa:
-      'در هنگام رزرو یا اشتراک‌گذاری، هیچ نام، شماره واحد، تلفن یا ایمیلی برای همسایه‌ها نمایش داده نمی‌شود؛ فقط کد پارکینگ، طبقه و ساعت آزاد.',
+      'در این بخش (با ورود)، همسایه‌ها نام، واحد، تلفن یا ایمیل شما را نمی‌بینند؛ فقط کد پارکینگ، طبقه و ساعت آزاد. در صفحهٔ «اشتراک مستقیم»، صاحب پارکینگ نام، تلفن، واحد و پلاک رزروکننده را می‌بیند.',
     descEn:
-      'Neighbors never see your name, unit, phone, or email — only bay code, floor, and open time window.',
+      'In this signed-in part, neighbors do not see your name, unit, phone, or email — only bay code, floor, and open time window. On the Direct Share page, the spot owner sees the name, phone, unit and plate of whoever books.',
   },
   {
-    titleFa: '۳. مالکیت کامل داده برای ساختمان و ساکنان',
-    titleEn: '3. Full Data Ownership & Zero Lock-In',
+    titleFa: '۳. دریافت داده‌ها',
+    titleEn: '3. Exporting Your Data',
     descFa:
-      'اطلاعات متعلق به خود شماست. مدیر ساختمان هر لحظه می‌تواند کلید رمزگذاری را تعویض کند یا کل داده‌ها را دانلود نماید.',
+      'مدیر می‌تواند تنظیمات ساختمان را به‌صورت JSON دریافت کند. ساکن هم می‌تواند داده‌های رزرو خودش را دریافت کند.',
     descEn:
-      'Your building owns its data. Managers can rotate encryption keys or export all records as JSON anytime.',
+      'Managers can export the building settings as JSON, and residents can export their own booking data.',
   },
   {
-    titleFa: '۴. حذف خودکار سوابق و حق فراموش‌شدن (GDPR)',
-    titleEn: '4. Auto-Purge & Right to Erasure (GDPR)',
+    titleFa: '۴. حذف سابقه (GDPR)',
+    titleEn: '4. Erasing Your History (GDPR)',
     descFa:
-      'سوابق رزرو پس از مدت تعیین‌شده به شکل خودکار پاک می‌شوند و هر ساکن هر زمان می‌تواند فایل داده‌هایش را دریافت یا سابقه خود را حذف کند.',
+      'هر ساکن می‌تواند هر زمان سابقهٔ رزرو خودش را حذف کند. حذف خودکار پس از مدت تعیین‌شده هنوز ساخته نشده است.',
     descEn:
-      'Booking logs purge automatically after the chosen retention window, and every resident can export or erase their history anytime.',
+      'Residents can erase their own booking history anytime. Automatic deletion after the chosen period is not built yet.',
   },
 ];
 
@@ -135,16 +135,16 @@ const VISIBILITY_MATRIX: {
     centralEn: 'Zero PII stored',
   },
   {
-    dataFa: 'کلید رمزگذاری ساختمان',
-    dataEn: 'Building Encryption Key',
-    ownerFa: 'حفاظت خودکار',
-    ownerEn: 'Protects owner data',
+    dataFa: 'کد ساختمان (فقط یک برچسب)',
+    dataEn: 'Building Code (a label only)',
+    ownerFa: 'بدون دسترسی',
+    ownerEn: 'No access',
     managerFa: 'تحت کنترل و تعویض مدیر',
     managerEn: 'Controlled by manager',
     neighborFa: 'بدون دسترسی',
     neighborEn: 'No access',
-    centralFa: 'غیرقابل دسترس',
-    centralEn: 'Inaccessible',
+    centralFa: 'ارسال نمی‌شود',
+    centralEn: 'Not transmitted',
   },
 ];
 
@@ -201,7 +201,7 @@ export const FederationPrivacyView: React.FC<Props> = ({
             {t(
               lang,
               'چرا ساختمان‌ها و ساکنان می‌توانند به ParkShare اعتماد کنند؟ اینجا دقیقاً می‌بینید چه اطلاعاتی محافظت می‌شود و چه کسی به آن دسترسی دارد.',
-              'Why buildings and residents trust ParkShare — transparent access boundaries, manager controls, and verifiable zero-PII guarantees.'
+              'Why buildings and residents trust ParkShare — who can see what, and what managers control.'
             )}
           </p>
         </div>
@@ -375,7 +375,7 @@ export const FederationPrivacyView: React.FC<Props> = ({
       {isManager && communities.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-sm sm:text-base font-bold text-slate-900">
-            {t(lang, 'تنظیمات کلید رمزگذاری و نگهداری سوابق ساختمان‌ها', 'Building Encryption & Retention Controls')}
+            {t(lang, 'تنظیمات کد ساختمان و نگهداری سوابق', 'Building Code & Retention Settings')}
           </h2>
 
           {/* Mobile Cards (< md) */}
@@ -405,14 +405,14 @@ export const FederationPrivacyView: React.FC<Props> = ({
 
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-1">
-                    {t(lang, 'مدت نگهداری سوابق رزرو (GDPR)', 'Reservation Retention')}
+                    {t(lang, 'مدت نگهداری دلخواه (حذف هنوز خودکار نیست)', 'Preferred retention (deletion is not automatic yet)')}
                   </label>
                   <select
                     value={c.dataRetentionDays}
                     onChange={(e) => onUpdateRetentionDays(c.id, Number(e.target.value) as 0 | 30 | 90)}
                     className="w-full h-11 px-3 bg-white border border-slate-200 rounded-xl"
                   >
-                    <option value={0}>{t(lang, 'حذف فوری پس از رزرو', 'Immediate auto-purge')}</option>
+                    <option value={0}>{t(lang, 'صفر روز پس از رزرو', '0 days after booking')}</option>
                     <option value={30}>{t(lang, '۳۰ روز (GDPR)', '30 days (GDPR)')}</option>
                     <option value={90}>{t(lang, '۹۰ روز', '90 days')}</option>
                   </select>
@@ -425,7 +425,7 @@ export const FederationPrivacyView: React.FC<Props> = ({
                     className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-white border border-slate-200 rounded-xl text-slate-700 font-medium"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    {t(lang, 'تعویض کلید', 'Rotate Key')}
+                    {t(lang, 'تعویض کد', 'Renew Code')}
                   </button>
                   <button
                     type="button"
@@ -453,8 +453,8 @@ export const FederationPrivacyView: React.FC<Props> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-medium">
                   <th className="py-3 px-4 text-start">{t(lang, 'ساختمان', 'Building')}</th>
-                  <th className="py-3 px-4 text-start">{t(lang, 'کلید رمزگذاری', 'Encryption Key')}</th>
-                  <th className="py-3 px-4 text-start">{t(lang, 'نگهداری سوابق', 'Retention')}</th>
+                  <th className="py-3 px-4 text-start">{t(lang, 'کد ساختمان', 'Building Code')}</th>
+                  <th className="py-3 px-4 text-start">{t(lang, 'نگهداری دلخواه (حذف خودکار نیست)', 'Preferred retention (not automatic yet)')}</th>
                   <th className="py-3 px-4 text-start">{t(lang, 'اشتراک بین‌ساختمانی', 'Cross-Building')}</th>
                   <th className="py-3 px-4 text-start">{t(lang, 'آمار ناشناس', 'Anon Stats')}</th>
                   <th className="py-3 px-4 text-end">{t(lang, 'عملیات', 'Actions')}</th>
@@ -466,10 +466,10 @@ export const FederationPrivacyView: React.FC<Props> = ({
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900 text-sm">{lang === 'fa' ? c.nameFa : c.name}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {c.dataResidencyRegion === 'محیط خصوصی و رمزگذاری‌شده ساختمان'
-                          ? t(lang, 'محیط خصوصی و رمزگذاری‌شده ساختمان', 'Private Encrypted Building Tenant')
-                          : c.dataResidencyRegion === 'Private Encrypted Building Tenant'
-                          ? t(lang, 'محیط خصوصی و رمزگذاری‌شده ساختمان', 'Private Encrypted Building Tenant')
+                        {c.dataResidencyRegion === 'فضای جداگانه ساختمان'
+                          ? t(lang, 'فضای جداگانه ساختمان', 'Separate Building Space')
+                          : c.dataResidencyRegion === 'Separate Building Space'
+                          ? t(lang, 'فضای جداگانه ساختمان', 'Separate Building Space')
                           : c.dataResidencyRegion}
                       </div>
                     </td>
@@ -485,7 +485,7 @@ export const FederationPrivacyView: React.FC<Props> = ({
                         onChange={(e) => onUpdateRetentionDays(c.id, Number(e.target.value) as 0 | 30 | 90)}
                         className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
                       >
-                        <option value={0}>{t(lang, 'حذف فوری پس از رزرو', 'Immediate auto-purge')}</option>
+                        <option value={0}>{t(lang, 'صفر روز پس از رزرو', '0 days after booking')}</option>
                         <option value={30}>{t(lang, '۳۰ روز (GDPR)', '30 days (GDPR)')}</option>
                         <option value={90}>{t(lang, '۹۰ روز', '90 days')}</option>
                       </select>
@@ -524,7 +524,7 @@ export const FederationPrivacyView: React.FC<Props> = ({
                           className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
-                          {t(lang, 'تعویض کلید', 'Rotate Key')}
+                          {t(lang, 'تعویض کد', 'Renew Code')}
                         </button>
                         <button
                           type="button"

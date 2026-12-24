@@ -410,8 +410,8 @@ export const AuthView: React.FC<Props> = ({
           <div className="pt-6 border-t border-white/15 text-xs text-[#D9CEF7] relative">
             {t(
               lang,
-              'داده‌های هر ساختمان به‌صورت جداگانه و رمزگذاری‌شده نگهداری می‌شود.',
-              'Every building tenant is isolated and encrypted independently.'
+              'داده‌های هر ساختمان جدا از ساختمان‌های دیگر نگهداری می‌شود.',
+              'Each building’s data is kept separate from other buildings.'
             )}
           </div>
         </aside>

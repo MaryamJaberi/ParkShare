@@ -85,7 +85,7 @@ function parseTimeRange(raw: string): { startMin: number; endMin: number } | nul
 }
 
 function nowTimeTag(): string {
-  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' CET';
+  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) + ' CET';
 }
 
 function pseudonymousTag(userId: string, lang: Language): string {

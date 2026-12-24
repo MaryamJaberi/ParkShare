@@ -376,7 +376,7 @@ export const BuildingManagerView: React.FC<Props> = ({
           : ['residents_only', 'residents_and_guests'],
       allowPaidSharing: false,
       dataRetentionDays: 30,
-      dataResidencyRegion: t(lang, 'محیط خصوصی و رمزگذاری‌شده ساختمان', 'Private Encrypted Building Tenant'),
+      dataResidencyRegion: t(lang, 'فضای جداگانه ساختمان', 'Separate Building Space'),
       zeroPiiHashMode: true,
       fairUsePolicy: {
         maxHoursPerBooking: 12,
@@ -613,7 +613,7 @@ export const BuildingManagerView: React.FC<Props> = ({
             type="text"
             value={bOrg}
             onChange={(e) => setBOrg(e.target.value)}
-            placeholder={t(lang, 'مثلاً: Vesteda', 'e.g. Vesteda')}
+            placeholder={t(lang, 'مثلاً: Sample Housing', 'e.g. Sample Housing')}
             className="w-full h-11 px-3.5 text-sm border border-slate-200 rounded-xl"
           />
         </div>
@@ -729,8 +729,8 @@ export const BuildingManagerView: React.FC<Props> = ({
           <span>
             {t(
               lang,
-              'اطلاعات هر ساختمان به‌صورت مستقل و رمزگذاری‌شده نگهداری می‌شود.',
-              'Each building tenant is isolated and encrypted automatically.'
+              'هر ساختمان فضای جداگانهٔ خودش را دارد.',
+              'Each building gets its own separate space.'
             )}
           </span>
         </div>

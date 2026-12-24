@@ -695,7 +695,7 @@ export function createAtomicBooking(
   const created: Reservation[] = [];
   const notifications: NotificationEvent[] = [];
   const chainGroupId = option.segments.length > 1 ? `chain-${Date.now()}` : undefined;
-  const nowStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' CET';
+  const nowStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) + ' CET';
 
   // Phase 1: Atomic re-validation of every segment before committing any
   for (const seg of option.segments) {
@@ -758,7 +758,7 @@ export function createAtomicBooking(
       originCommunityId: requester.communityId,
       isChainedSegment: option.segments.length > 1,
       chainGroupId,
-      createdAt: `2026-11-22 ${nowStr}`,
+      createdAt: `${new Date().toISOString().slice(0, 10)} ${nowStr}`,
       notes: seg.isFederated
         ? `Federated booking via ${seg.community.name} Gateway`
         : option.segments.length > 1
@@ -795,7 +795,7 @@ export function triggerOwnerRecall(
 } {
   const resource = resources.find((r) => r.id === reservation.resourceId);
   const requester = users.find((u) => u.id === reservation.requesterId) ?? users[0];
-  const nowStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' CET';
+  const nowStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) + ' CET';
 
   // Ask Smart Matching Engine for an immediate alternative for the same window
   const pipeline = runSmartMatchingPipeline(
