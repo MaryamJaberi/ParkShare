@@ -14,8 +14,8 @@ The larger multi-building "federated network" (managers, super admin, federation
 
 ## What "done" means
 - One link for the building. A whitelisted resident can list a spot and another whitelisted resident can book it in under a minute, with no approval step.
-- The booking page **requires the resident whitelist**: only residents on it can list or book (today the public Direct Share page does not check it — this is the first code fix).
-- The public endpoints are hardened: `/api/direct/*` is rate limited, `data/` is in `.gitignore`, and the pasted design spec is no longer served from `public/`.
+- The booking page **requires the resident whitelist**: only residents on it can list or book (today the public Direct Share page does not check it — this is the next code change).
+- The public endpoints are hardened: `/api/direct/*` is rate limited, `data/` is in `.gitignore`, and the pasted design spec is no longer served from `public/` (all three done 2026-12-24).
 - Bookings survive a server restart (durable storage on a decided host), and the docs say where it runs.
 - The first residents of the building are on the whitelist and have made a real booking.
 - No personal data is in the repo, the issues or the logs (no resident names, phone numbers, plates or secrets).
@@ -32,11 +32,11 @@ The larger multi-building "federated network" (managers, super admin, federation
 1. **Scope:** a single building (Maryam's own). The federated multi-building code is optional future scope; it stays in the code but is not part of "done".
 2. **Status:** the link was sent to the building management, but no one has adopted it yet. Getting first users is now Maryam's own plan inside her building (whitelist of residents, a one-page Dutch/English flyer with a QR code for the lobby, a message in the building group chat, onboarding the first 3–5 neighbours, a feedback check).
 3. **Whitelist:** the booking page requires the resident whitelist. Maryam maintains the whitelist for now; later the building management takes it over through an admin screen (later work).
-4. **Hardening before real users:** add `data/` to `.gitignore`; rate limit `/api/direct/*`; move the pasted design spec out of `public/assets/aistudio/` (via a PR); decide the host and use durable storage (a JSON file on Cloud Run does not persist).
-5. **Privacy:** the repository is going private, but resident names are still kept out of issues and docs.
+4. **Hardening before real users:** add `data/` to `.gitignore`; rate limit `/api/direct/*`; move the pasted design spec out of `public/assets/aistudio/` (via a PR); decide the host and use durable storage (a JSON file on Cloud Run does not persist). The first three were done on 2026-12-24; the host is still open.
+5. **Privacy:** the repository goes private once its case-study page is on the portfolio site, but resident names are still kept out of issues and docs.
 
 ## Based on
 - `docs/project-brief.fa.md` (Maryam, 2026-12-03): goal, status, next steps.
 - Reading the code on 2026-12-04: `server.ts`, `src/App.tsx`, `src/components/`, `src/engines/`, `src/data/`, `.env.example`, `metadata.json`.
-- The Persian design spec pasted into `public/assets/aistudio/Paste_November_22__2026_-_4_47PM_23fd104d` (source of the federated-network scope).
+- The Persian design spec, now in `docs/design-spec.fa.md` (source of the federated-network scope).
 - `STATUS.md` (rewritten on 2026-12-04 to match the code).

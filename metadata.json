@@ -1,6 +1,6 @@
 {
-  "name": "ParkShare — Federated Shared Resource Network",
-  "description": "Federated platform for shared resources, data-sovereign community management, 7-engine smart matching, scheduling optimization, and city route-aware discovery.",
+  "name": "ParkShare",
+  "description": "Neighbours in one residential building lend each other a parking spot for a few hours or days, without waiting for approval.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
