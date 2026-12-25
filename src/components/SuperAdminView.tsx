@@ -55,6 +55,7 @@ interface Props {
   onDeleteManager: (managerId: string) => Promise<void>;
   onToggleResidentSuspend: (residentAccountId: string) => Promise<void>;
   onToggleBuildingFederation: (communityId: string) => Promise<void>;
+  onToggleOpenSignup: (communityId: string) => Promise<void>;
 }
 
 function formatIsoShort(iso?: string, lang: Language = 'fa'): string {
@@ -86,6 +87,7 @@ export const SuperAdminView: React.FC<Props> = ({
   onDeleteManager,
   onToggleResidentSuspend,
   onToggleBuildingFederation,
+  onToggleOpenSignup,
 }) => {
   // Manager filters & modals
   const [backupState, setBackupState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
@@ -1000,6 +1002,23 @@ export const SuperAdminView: React.FC<Props> = ({
                             <div className="text-[11px] text-slate-500">{t(lang, 'رزرو', 'Bookings')}</div>
                           </div>
                         </div>
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                          <span className="text-slate-600">{t(lang, 'ثبت‌نام ساکنان', 'Resident sign-up', 'Aanmelden bewoners')}</span>
+                          <button
+                            type="button"
+                            aria-pressed={b.openSignup}
+                            onClick={() => onToggleOpenSignup(b.id)}
+                            className={`min-h-[40px] px-3 font-semibold rounded-xl border ${
+                              b.openSignup
+                                ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                : 'text-slate-700 bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            {b.openSignup
+                              ? t(lang, 'با اعلام سکونت', 'Self-declared', 'Eigen verklaring')
+                              : t(lang, 'فقط لیست مدیر', 'Manager list only', 'Alleen beheerlijst')}
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => onToggleBuildingFederation(b.id)}
@@ -1029,6 +1048,7 @@ export const SuperAdminView: React.FC<Props> = ({
                             <th className="py-3.5 px-3 text-start">{t(lang, 'ساکن / مجاز', 'Users / Roster')}</th>
                             <th className="py-3.5 px-3 text-start">{t(lang, 'رزرو', 'Bookings')}</th>
                             <th className="py-3.5 px-3 text-start">{t(lang, 'حفظ داده', 'Retention')}</th>
+                            <th className="py-3.5 px-3 text-start">{t(lang, 'ثبت‌نام ساکنان', 'Resident sign-up', 'Aanmelden bewoners')}</th>
                             <th className="py-3.5 px-4 text-end">{t(lang, 'اتصال شبکه', 'Federation')}</th>
                           </tr>
                         </thead>
@@ -1060,6 +1080,22 @@ export const SuperAdminView: React.FC<Props> = ({
                                 {b.dataRetentionDays === 0
                                   ? t(lang, 'حذف فوری', 'Instant purge')
                                   : `${b.dataRetentionDays} ${t(lang, 'روز', 'days')}`}
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <button
+                                  type="button"
+                                  aria-pressed={b.openSignup}
+                                  onClick={() => onToggleOpenSignup(b.id)}
+                                  className={`min-h-[32px] px-3 py-1 text-xs font-semibold rounded-lg border whitespace-nowrap ${
+                                    b.openSignup
+                                      ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                      : 'text-slate-700 bg-slate-50 border-slate-200'
+                                  }`}
+                                >
+                                  {b.openSignup
+                                    ? t(lang, 'با اعلام سکونت', 'Self-declared', 'Eigen verklaring')
+                                    : t(lang, 'فقط لیست مدیر', 'Manager list only', 'Alleen beheerlijst')}
+                                </button>
                               </td>
                               <td className="py-3.5 px-4 text-end">
                                 <button
