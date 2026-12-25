@@ -17,13 +17,13 @@ Built and wired to real server endpoints (`server.ts`, data saved to a JSON file
 - **Resident question and saved details**: the booking form asks whether the person lives in the building. The answer goes to the owner with the booking; it is not checked and does not block anyone. Name, phone, unit, plate and this answer are remembered in the person's own browser for the next booking.
 - **Accounts and roles**: super admin from the server settings (a first-run setup form exists for local development only), manager registration, login/logout, password hashing (scrypt), bearer-token sessions.
 - **Building manager** (`BuildingManagerView.tsx`): create/edit buildings, upload a resident roster (the "whitelist"), invite links, renew the building code (a display label, not an encryption key), toggle spots, recall/relocate bookings, approve extended requests, load a Boston sample dataset.
-- **Resident whitelist signup**: residents can register only if their details match the manager's roster, with or without an invite link; mismatches are logged as blocked attempts.
+- **Resident sign-up**: per building, the platform owner chooses "manager list only" (default) or "self-declared" (super admin, Buildings). With the list, details must match the manager's roster (spaces and dashes in a bay code, and 06 / 0031 / +31, do not matter); mismatches are logged as blocked attempts. With self-declaration, a person who is not on the list gives their name and ticks "I live in …". Nobody checks this. They are marked "self-declared" on the manager's list, can be revoked there, and cannot take over a bay that is already registered.
 - **Resident app + bookings** (`ResidentAppView.tsx`, `AvailabilityBookingsView.tsx`): booking via the scoring pipeline in `src/engines/coreEngine.ts` (policy, availability, compatibility, weighted ranking, schedule optimiser, atomic booking, owner recall, notifications). These are real deterministic TypeScript functions, not an AI service.
 - **Super admin** (`SuperAdminView.tsx`): overview, create/suspend/delete managers, reset passwords, suspend residents, toggle a building's federation flag, delete direct spots, download a full backup of the data file.
 - **Privacy actions** (signed-in part): delete my reservations, export my data, log an export.
 - **Limits**: public changes, sign-in and code checks are rate limited; the values are in the [README](README.md#data-and-limits).
 - **Analytics**: Google Analytics, only when `GA_MEASUREMENT_ID` is set and the visitor agrees.
-- **Tests**: `npm test` runs 13 integration tests against the real server.
+- **Tests**: `npm test` runs 15 integration tests against the real server.
 - **UI languages**: Dutch, English, Persian, Arabic, Turkish, Spanish (RTL for fa/ar); help guide and guided tour.
 
 ## What Is Half-Done

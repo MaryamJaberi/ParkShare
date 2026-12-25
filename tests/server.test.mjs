@@ -344,3 +344,71 @@ test('managers cannot reach or change another manager’s building', async () =>
   assert.equal((await s.call('POST', '/api/auth/login', { username: 'resident-b', password: 'test-password' })).status, 403);
   await s.stop();
 });
+
+test('the manager list accepts the usual ways to write a bay code and a phone number', async () => {
+  const s = await start();
+  const m = await manager(s, 'manager-a');
+  await s.call('POST', '/api/manager/buildings', { community: building('comm-a') }, m);
+  const entries = [entry('comm-a', 'r1', 'P6-204', '+31600000001'), entry('comm-a', 'r2', 'P6-205', '06 0000 0002')];
+  await s.call('POST', '/api/manager/buildings/comm-a/roster', { entries }, m);
+  const verify = async (identifier, unitOrBay) =>
+    (await s.call('POST', '/api/invite/verify', { identifier, unitOrBay })).status;
+  for (const phone of ['+31600000001', '0600000001', '0031600000001', '+31 (0)6 0000 0001', '31600000001']) {
+    assert.equal(await verify(phone, 'P6 204'), 200, phone);
+  }
+  assert.equal(await verify('+31600000002', 'p6205'), 200);
+  assert.equal(await verify('R1@Example.test', 'P6-204'), 200);
+  assert.equal(await verify('0600000009', 'P6-204'), 403);
+  assert.equal(await verify('0600000001', 'P6-205'), 403, 'someone else’s bay');
+  await s.stop();
+});
+
+test('self-declared sign-up: per building, no takeover of a bay, no other residents’ details, revocable', async () => {
+  const s = await start();
+  const m = await manager(s, 'manager-a');
+  const owner = (await s.call('POST', '/api/auth/setup-admin', { username: 'boss', password: 'long-password' })).body.token;
+  for (const id of ['comm-a', 'comm-b']) {
+    await s.call('POST', '/api/manager/buildings', { community: { ...building(id), strictWhitelistOnly: true } }, m);
+  }
+  await s.call('POST', '/api/manager/buildings/comm-a/roster', { entries: [entry('comm-a', 'r1', 'P1', '+31600000001')] }, m);
+  const who = { identifier: '0600000005', unitOrBay: '12' };
+  const verify = (extra) => s.call('POST', '/api/invite/verify', { ...who, ...extra });
+  const join = (extra) =>
+    s.call('POST', '/api/auth/register-resident', {
+      ...who, declaredResident: true, communityId: 'comm-a', fullName: 'New Neighbour',
+      username: 'neighbour', password: 'test-password', shareMyBay: false, ...extra,
+    });
+
+  assert.equal((await verify()).status, 403, 'closed by default');
+  assert.equal((await join()).status, 403);
+  const toggle = (token) => s.call('PATCH', '/api/admin/buildings/comm-a/toggle-open-signup', undefined, token);
+  assert.equal((await toggle(m)).status, 403);
+  assert.equal((await toggle(owner)).body.buildings.find((b) => b.id === 'comm-a').openSignup, true);
+
+  const offer = await verify();
+  assert.equal(offer.body.needsDeclaration, true);
+  assert.deepEqual(offer.body.communities.map((c) => c.id), ['comm-a']);
+  assert.equal((await verify({ inviteToken: 'join-comm-b' })).status, 403, 'other buildings stay closed');
+  assert.equal((await verify({ identifier: 'nonsense' })).status, 403);
+
+  assert.equal((await join({ declaredResident: false })).status, 403);
+  assert.equal((await join({ communityId: 'comm-b' })).status, 403);
+  assert.equal((await join({ fullName: '' })).status, 400);
+  assert.equal((await join({ shareMyBay: true, bayCode: 'p-1' })).status, 409, 'bay belongs to someone on the list');
+  const joined = await join({ shareMyBay: true, bayCode: 'P7' });
+  assert.equal(joined.status, 201);
+
+  const state = JSON.stringify((await s.call('GET', '/api/state', undefined, joined.body.token)).body);
+  for (const secret of ['+31600000001', 'Resident r1', 'r1@example.test', 'U-r1']) {
+    assert.ok(!state.includes(secret), `a self-declared resident must not see ${secret}`);
+  }
+
+  const list = (await s.call('GET', '/api/state', undefined, m)).body;
+  assert.ok(list.resources.some((r) => r.code === 'P7'));
+  const mine = list.rosterEntries.find((e) => e.selfDeclared);
+  assert.equal(mine.ownerName, 'New Neighbour');
+  await s.call('PATCH', `/api/manager/roster/${mine.id}/toggle`, {}, m);
+  assert.equal((await s.call('GET', '/api/state', undefined, joined.body.token)).status, 401);
+  assert.equal((await verify({ unitOrBay: '99' })).status, 403, 'a revoked person cannot declare again');
+  await s.stop();
+});

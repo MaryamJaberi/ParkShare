@@ -458,6 +458,16 @@ export default function App() {
     }
   };
 
+  const handleAdminToggleOpenSignup = async (communityId: string) => {
+    const res = await apiFetch(
+      `/api/admin/buildings/${encodeURIComponent(communityId)}/toggle-open-signup`,
+      { method: 'PATCH' }
+    );
+    if (res.ok) {
+      setAdminOverview((await res.json()) as AdminOverviewPayload);
+    }
+  };
+
   // --- Building Manager API Handlers ---
   const handleCreateBuilding = async (community: Community, initialInvite: BuildingInviteLink) => {
     const res = await apiFetch('/api/manager/buildings', {
@@ -1427,6 +1437,7 @@ export default function App() {
                   onDeleteManager={handleAdminDeleteManager}
                   onToggleResidentSuspend={handleAdminToggleResidentSuspend}
                   onToggleBuildingFederation={handleAdminToggleBuildingFederation}
+                  onToggleOpenSignup={handleAdminToggleOpenSignup}
                 />
               )}
 
