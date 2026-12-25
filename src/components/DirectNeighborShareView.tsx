@@ -32,6 +32,7 @@ import {
 } from '../types/parkshare';
 import { t } from '../i18n/translations';
 import { trackEvent } from '../utils/analytics';
+import { ARRIVE_EARLY_MS, formatClock, MyBookingCard, PresenceAction, PresenceTimes } from './MyBookingCard';
 import { VisualDateTimePicker } from './VisualDateTimePicker';
 
 interface Props {
@@ -40,6 +41,26 @@ interface Props {
   initialBuildingSlug?: string | null;
   onBackToMain: () => void;
 }
+
+type Residency = 'resident' | 'visitor';
+
+interface SavedGuest {
+  name?: string;
+  phone?: string;
+  unit?: string;
+  plate?: string;
+  residency?: Residency;
+}
+
+function readStored<T extends object>(key: string): Partial<T> {
+  try {
+    return JSON.parse(localStorage.getItem(key) || '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+const isProfileComplete = (g: SavedGuest): boolean => Boolean(g.name && g.phone && g.unit && g.residency);
 
 function toLocalDateTimeInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -144,18 +165,18 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [startLocal, setStartLocal] = useState(defaultStart);
   const [endLocal, setEndLocal] = useState(defaultEnd);
   const [purposeTag, setPurposeTag] = useState<'visite' | 'temporary' | 'delivery'>('visite');
-  const [guestName, setGuestName] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('parkshare_guest_v1') || '{}').name || ''; } catch { return ''; }
-  });
-  const [guestPhone, setGuestPhone] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('parkshare_guest_v1') || '{}').phone || ''; } catch { return ''; }
-  });
-  const [guestUnit, setGuestUnit] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('parkshare_guest_v1') || '{}').unit || ''; } catch { return ''; }
-  });
-  const [guestPlate, setGuestPlate] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('parkshare_guest_v1') || '{}').plate || ''; } catch { return ''; }
-  });
+  // The neighbour's own details, kept in this browser only, so the next booking is quick.
+  const [savedGuest] = useState<SavedGuest>(() => readStored<SavedGuest>('parkshare_guest_v1'));
+  const [guestName, setGuestName] = useState(savedGuest.name ?? '');
+  const [guestPhone, setGuestPhone] = useState(savedGuest.phone ?? '');
+  const [guestUnit, setGuestUnit] = useState(savedGuest.unit ?? '');
+  const [guestPlate, setGuestPlate] = useState(savedGuest.plate ?? '');
+  const [guestResidency, setGuestResidency] = useState<Residency | null>(savedGuest.residency ?? null);
+  const [editingProfile, setEditingProfile] = useState(!isProfileComplete(savedGuest));
+  // Arrived/left times of this browser's own bookings; other neighbours never get them.
+  const [presence, setPresence] = useState<Record<string, PresenceTimes>>(
+    () => readStored<Record<string, PresenceTimes>>('parkshare_presence_v1') as Record<string, PresenceTimes>
+  );
   const [savedCancelCodes, setSavedCancelCodes] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('parkshare_cancel_codes_v1') || '{}'); } catch { return {}; }
   });
@@ -282,6 +303,15 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     loadDirectData();
   }, [loadDirectData]);
 
+  // People come back to an open tab when they arrive or leave, so show the current state then.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadDirectData(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loadDirectData]);
+
   const activeSpot = useMemo(
     () => spots.find((s) => s.slug === selectedSlug) ?? spots[0] ?? null,
     [spots, selectedSlug]
@@ -375,6 +405,20 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         ? bookings.filter((b) => b.spotId === activeSpot.id && b.status === 'Confirmed')
         : [],
     [bookings, activeSpot]
+  );
+
+  // This browser's own bookings: today's and coming ones, and ended ones until "left" is tapped.
+  const myBookings = useMemo(
+    () =>
+      bookings
+        .filter((b) => savedCancelCodes[b.id] && b.status === 'Confirmed')
+        .filter((b) => {
+          const times = presence[b.id];
+          if (times?.leftAtIso) return Date.now() - Date.parse(times.leftAtIso) < 10 * 60_000;
+          return Date.parse(b.endIso) > Date.now() || Boolean(times?.arrivedAtIso);
+        })
+        .slice(0, 2),
+    [bookings, savedCancelCodes, presence]
   );
 
   // Instant client-side availability & duration check (gives live feedback before submitting!)
@@ -535,6 +579,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
           guestPhone,
           guestUnit,
           guestPlate,
+          guestResidency,
           purposeTag,
           note,
           acceptNonSharerFee,
@@ -570,7 +615,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       try {
         localStorage.setItem(
           'parkshare_guest_v1',
-          JSON.stringify({ name: guestName, phone: guestPhone, unit: guestUnit, plate: guestPlate })
+          JSON.stringify({ name: guestName, phone: guestPhone, unit: guestUnit, plate: guestPlate, residency: guestResidency })
         );
         if (data.booking?.id && data.cancelCode) {
           const nextCodes = { ...savedCancelCodes, [data.booking.id]: data.cancelCode };
@@ -580,6 +625,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
       } catch {
         // Ignore storage errors in private browsing
       }
+      setEditingProfile(false);
       setNote('');
       await loadDirectData(true);
     } catch {
@@ -838,6 +884,77 @@ export const DirectNeighborShareView: React.FC<Props> = ({
     }
   };
 
+  const refreshOwnerPanel = async () => {
+    if (!ownerUnlocked || !activeSpot) return;
+    const res = await fetch(`/api/direct/spots/${encodeURIComponent(activeSpot.slug)}/owner-panel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerPin: ownerUnlocked.pin }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    setOwnerUnlocked({
+      pin: ownerUnlocked.pin,
+      ownerPhone: data.spot?.ownerPhone || '',
+      bookings: data.bookings || [],
+    });
+  };
+
+  // Returns an error text, or null when it worked.
+  const handlePresence = async (
+    bookingId: string,
+    action: PresenceAction,
+    auth: { cancelCode?: string; ownerPin?: string }
+  ): Promise<string | null> => {
+    try {
+      const res = await fetch(`/api/direct/bookings/${encodeURIComponent(bookingId)}/presence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...auth }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return pickLocalizedError(data, lang, t(lang, 'ثبت نشد.', 'Could not save.', 'Opslaan mislukt.'));
+      }
+      if (auth.cancelCode) {
+        const next = { ...presence, [bookingId]: { arrivedAtIso: data.arrivedAtIso, leftAtIso: data.leftAtIso } };
+        setPresence(next);
+        try {
+          localStorage.setItem('parkshare_presence_v1', JSON.stringify(next));
+        } catch {
+          // Ignore storage errors in private browsing
+        }
+      }
+      trackEvent(`booking_${action}`, {});
+      await loadDirectData(true);
+      await refreshOwnerPanel();
+      return null;
+    } catch {
+      return t(lang, 'خطای شبکه.', 'Network error.', 'Netwerkfout.');
+    }
+  };
+
+  const handleOwnerPresence = async (bookingId: string, action: PresenceAction) => {
+    if (!ownerUnlocked) return;
+    setUpdatingBooking(true);
+    setOwnerError(await handlePresence(bookingId, action, { ownerPin: ownerUnlocked.pin }));
+    setUpdatingBooking(false);
+  };
+
+  const handleForgetProfile = () => {
+    try {
+      localStorage.removeItem('parkshare_guest_v1');
+    } catch {
+      // Ignore storage errors in private browsing
+    }
+    setGuestName('');
+    setGuestPhone('');
+    setGuestUnit('');
+    setGuestPlate('');
+    setGuestResidency(null);
+    setEditingProfile(true);
+  };
+
   const handleCancelBooking = async (bookingId: string, opts: { cancelCode?: string; ownerPin?: string }) => {
     setCancelFeedback(null);
     setCancelSuccessMsg(null);
@@ -1026,9 +1143,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   <strong className="text-slate-900">{t(lang, 'مهمان زودتر رفت؟', 'Left early?', 'Bezoek eerder weg?')}</strong>{' '}
                   {t(
                     lang,
-                    'روی «آزادسازی فوری» یا «تغییر ساعت» کنار رزرو خود بزنید تا پارکینگ همان لحظه برای بقیه همسایه‌ها آزاد شود.',
-                    'Tap "Release early / Edit" on your booking to free the spot immediately or shorten the end time.',
-                    'Klik op "Bezoek weg? Plek nu vrijgeven" of "Eerder vrijgeven / Wijzigen" om de plek direct weer vrij te geven.'
+                    'بالای صفحه «رفتم» را بزنید تا پارکینگ همان لحظه برای بقیه همسایه‌ها آزاد شود.',
+                    'Tap “I’ve left” at the top of the page to free the spot for neighbors right away.',
+                    'Tik bovenaan op “Ik ben weg” om de plek direct weer vrij te geven.'
                   )}
                 </li>
                 <li>
@@ -1072,6 +1189,21 @@ export const DirectNeighborShareView: React.FC<Props> = ({
           {loadError}
         </div>
       )}
+
+      {myBookings.map((b) => {
+        const spot = spots.find((s) => s.id === b.spotId);
+        return spot ? (
+          <MyBookingCard
+            key={b.id}
+            lang={lang}
+            bayNumber={spot.bayNumber}
+            floorOrZone={spot.floorOrZone}
+            booking={b}
+            times={presence[b.id] ?? {}}
+            onMark={(action) => handlePresence(b.id, action, { cancelCode: savedCancelCodes[b.id] })}
+          />
+        ) : null;
+      })}
 
       {/* INSTANT SPOT FINDER: Reach a free parking spot in 2 taps! */}
       <section className="bg-white border border-[#E4DCF7] rounded-3xl p-4 sm:p-5 ps-card-shadow space-y-3.5">
@@ -1456,14 +1588,86 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     {' '}
                     {t(
                       lang,
-                      'این اطلاعات تا وقتی مالک این پارکینگ را حذف کند، روی سرور می‌ماند؛ با لغو رزرو پاک نمی‌شود.',
-                      'These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.',
-                      'Deze gegevens blijven op de server totdat de eigenaar deze plek verwijdert; annuleren wist ze niet.'
+                      'ساکن بودن و زمان «رسیدم» و «رفتم» را هم فقط مالک می‌بیند. مدیر سایت برای نسخهٔ پشتیبان به داده‌ها دسترسی دارد. این اطلاعات تا وقتی مالک این پارکینگ را حذف کند، روی سرور می‌ماند؛ با لغو رزرو پاک نمی‌شود.',
+                      'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.',
+                      'De eigenaar ziet ook of u hier woont en wanneer u op “Ik ben er” of “Ik ben weg” tikt. De sitebeheerder kan voor back-ups bij de gegevens. Ze blijven op de server totdat de eigenaar deze plek verwijdert; annuleren wist ze niet.'
                     )}
                   </p>
                 </div>
               </div>
 
+              {!editingProfile && (
+                <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1">
+                  <div className="text-sm font-bold text-slate-900">
+                    {guestName} · {t(lang, 'واحد', 'Unit', 'Woning')} {guestUnit} ·{' '}
+                    {guestResidency === 'resident'
+                      ? t(lang, 'ساکن', 'Resident', 'Bewoner')
+                      : t(lang, 'مهمان', 'Visitor', 'Bezoeker')}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    <bdi>{guestPhone}</bdi>
+                    {guestPlate && <> · <bdi>{guestPlate}</bdi></>}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      className="min-h-[44px] text-sm font-bold text-[#5A2FA8] hover:underline"
+                    >
+                      {t(lang, 'تغییر مشخصات', 'Edit my details', 'Gegevens wijzigen')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleForgetProfile}
+                      className="min-h-[44px] text-sm font-semibold text-slate-600 hover:underline"
+                    >
+                      {t(lang, 'پاک کردن از این گوشی', 'Remove from this device', 'Van dit apparaat wissen')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editingProfile && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-xs font-semibold text-slate-700">
+                  {t(lang, 'ساکن همین ساختمان هستی؟ *', 'Do you live in this building? *', 'Woont u in dit gebouw? *')}
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'resident', label: t(lang, 'بله، ساکنم', 'Yes, I live here', 'Ja, ik woon hier') },
+                      { id: 'visitor', label: t(lang, 'نه، مهمانم', 'No, I’m visiting', 'Nee, op bezoek') },
+                    ] as const
+                  ).map((option) => (
+                    <label
+                      key={option.id}
+                      className={`min-h-[44px] px-3 rounded-xl border text-sm font-semibold flex items-center gap-2 cursor-pointer ${
+                        guestResidency === option.id
+                          ? 'bg-[#F5F1FD] border-[#6E41C4] text-[#5A2FA8]'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="guest-residency"
+                        required
+                        checked={guestResidency === option.id}
+                        onChange={() => setGuestResidency(option.id)}
+                        className="accent-[#6E41C4]"
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+                {guestResidency === 'visitor' && (
+                  <p className="text-xs text-slate-600">
+                    {t(lang, 'شمارهٔ واحد میزبانت را بنویس.', 'Enter your host’s unit number.', 'Vul het huisnummer van uw gastheer in.')}
+                  </p>
+                )}
+              </fieldset>
+              )}
+
+              {editingProfile && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 block">
                   <span className="text-xs font-semibold text-slate-700">
@@ -1520,6 +1724,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                   />
                 </label>
               </div>
+              )}
 
               <label className="space-y-1 block">
                 <span className="text-xs font-semibold text-slate-700">
@@ -1624,6 +1829,14 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     )}
                   </div>
                 )}
+                <p className="text-sm">
+                  {t(
+                    lang,
+                    'وقتی رسیدی، همین صفحه را با همین گوشی باز کن و بالای صفحه «رسیدم» را بزن. موقع رفتن هم «رفتم».',
+                    'When you get there, open this page on this phone and tap “I’ve arrived” at the top. Tap “I’ve left” when you go.',
+                    'Open deze pagina op deze telefoon als u er bent en tik bovenaan op “Ik ben er”. Tik bij vertrek op “Ik ben weg”.'
+                  )}
+                </p>
                 <div className="text-xs flex flex-wrap items-center gap-1.5">
                   <span>{t(lang, 'کد لغو اختصاصی شما (نگه دارید):', 'Your personal cancel code (save this):', 'Uw persoonlijke annuleringscode (bewaar deze):')}</span>
                   <span className="font-mono font-extrabold px-2 py-0.5 rounded bg-white border border-emerald-200 inline-block">
@@ -1756,29 +1969,6 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                             </span>
                           </div>
                         </div>
-
-                        {/* 1-Tap Early Release button if this neighbor booked from this phone and booking is active now! */}
-                        {isOngoing && hasSavedCode && (
-                          <button
-                            type="button"
-                            disabled={updatingBooking}
-                            onClick={() =>
-                              handleModifyBooking(b.id, {
-                                cancelCode: savedCancelCodes[b.id],
-                                releaseNow: true,
-                              })
-                            }
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-60"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            {t(
-                              lang,
-                              'مهمان رفت؟ پارکینگ را الان آزاد کن',
-                              'Left early? Release spot now',
-                              'Bezoek weg? Plek nu vrijgeven'
-                            )}
-                          </button>
-                        )}
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                           <span>
@@ -2312,9 +2502,26 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                           {t(lang, 'هنوز رزروی ثبت نشده است.', 'No bookings recorded yet.', 'Nog geen reserveringen.')}
                         </div>
                       ) : (
-                        <div className="space-y-2.5 max-h-[360px] overflow-y-auto">
+                        <div className="space-y-2.5">
+                          <h4 className="text-sm font-extrabold text-slate-900">
+                            {t(lang, 'کی آمده، کی رفته', 'Who arrived, who left', 'Wie is er, wie is weg')}
+                          </h4>
+                          <p className="text-xs text-slate-600">
+                            {t(
+                              lang,
+                              'این ساعت‌ها وقتی ثبت می‌شوند که مهمان یا خودت دکمه را بزنید.',
+                              'These times are recorded when the guest or you tap a button.',
+                              'Deze tijden worden vastgelegd als de gast of u op een knop tikt.'
+                            )}
+                          </p>
+                        <div className="space-y-2.5 max-h-[420px] overflow-y-auto">
                           {ownerUnlocked.bookings.map((b) => {
                             const waDigits = b.guestPhone.replace(/[^\d]/g, '');
+                            const startMs = Date.parse(b.startIso);
+                            const endMs = Date.parse(b.endIso);
+                            const canArrive =
+                              !b.arrivedAtIso && !b.leftAtIso && Date.now() >= startMs - ARRIVE_EARLY_MS && Date.now() < endMs;
+                            const canLeave = Boolean(b.arrivedAtIso) && !b.leftAtIso && Date.now() < endMs + 24 * 3600e3;
                             return (
                               <div
                                 key={b.id}
@@ -2327,9 +2534,33 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-slate-900">
                                     {b.guestName} · {t(lang, 'واحد', 'Unit', 'Woning')} {b.guestUnit}
+                                    {b.guestResidency && (
+                                      <span className="font-semibold text-slate-600">
+                                        {' '}·{' '}
+                                        {b.guestResidency === 'resident'
+                                          ? t(lang, 'ساکن', 'Resident', 'Bewoner')
+                                          : t(lang, 'مهمان', 'Visitor', 'Bezoeker')}
+                                      </span>
+                                    )}
                                   </span>
-                                  <span className="text-[10px] font-bold uppercase text-slate-500">{b.status}</span>
+                                  {b.status === 'Cancelled' && (
+                                    <span className="text-xs font-bold text-slate-600">
+                                      {t(lang, 'لغوشده', 'Cancelled', 'Geannuleerd')}
+                                    </span>
+                                  )}
                                 </div>
+                                {b.status === 'Confirmed' && (
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+                                    <span className={b.arrivedAtIso ? 'text-emerald-800' : 'text-slate-500'}>
+                                      {t(lang, 'آمد:', 'Arrived:', 'Aangekomen:')}{' '}
+                                      {b.arrivedAtIso ? formatClock(b.arrivedAtIso, lang) : t(lang, 'ثبت نشده', 'not recorded', 'niet vastgelegd')}
+                                    </span>
+                                    <span className={b.leftAtIso ? 'text-emerald-800' : 'text-slate-500'}>
+                                      {t(lang, 'رفت:', 'Left:', 'Vertrokken:')}{' '}
+                                      {b.leftAtIso ? formatClock(b.leftAtIso, lang) : t(lang, 'ثبت نشده', 'not recorded', 'niet vastgelegd')}
+                                    </span>
+                                  </div>
+                                )}
                                 <div className="text-[11px] text-slate-700">
                                   {formatDateTime(b.startIso, lang)} {dirArrow} {formatDateTime(b.endIso, lang)}
                                 </div>
@@ -2361,7 +2592,19 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                 {b.note && <div className="text-[11px] text-slate-600 italic">“{b.note}”</div>}
                                 {b.status === 'Confirmed' && (
                                   <div className="flex flex-wrap items-center gap-3 pt-1">
-                                    {Date.parse(b.startIso) <= Date.now() && Date.now() < Date.parse(b.endIso) && (
+                                    {(canArrive || canLeave) && (
+                                      <button
+                                        type="button"
+                                        disabled={updatingBooking}
+                                        onClick={() => handleOwnerPresence(b.id, canArrive ? 'arrived' : 'left')}
+                                        className="min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold disabled:opacity-60"
+                                      >
+                                        {canArrive
+                                          ? t(lang, 'ثبت: آمد', 'Mark arrived', 'Aangekomen')
+                                          : t(lang, 'ثبت: رفت', 'Mark left', 'Vertrokken')}
+                                      </button>
+                                    )}
+                                    {!b.arrivedAtIso && startMs <= Date.now() && Date.now() < endMs && (
                                       <button
                                         type="button"
                                         disabled={updatingBooking}
@@ -2377,19 +2620,22 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                         {t(lang, 'آزادسازی فوری (مالک)', 'Release now (Owner)', 'Nu vrijgeven (Eigenaar)')}
                                       </button>
                                     )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCancelBooking(b.id, { ownerPin: ownerUnlocked.pin })}
-                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      {t(lang, 'لغو رزرو توسط مالک', 'Cancel booking (Owner)', 'Annuleren (Eigenaar)')}
-                                    </button>
+                                    {!b.leftAtIso && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCancelBooking(b.id, { ownerPin: ownerUnlocked.pin })}
+                                        className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        {t(lang, 'لغو رزرو توسط مالک', 'Cancel booking (Owner)', 'Annuleren (Eigenaar)')}
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </div>
                             );
                           })}
+                        </div>
                         </div>
                       )}
                     </div>

@@ -33,6 +33,8 @@ All settings are environment variables; [.env.example](.env.example) lists them.
 
 Runtime data is written to `data/parkshare-store.json`. It holds residents' personal data: never commit it (`data/` is in `.gitignore`). The app does not encrypt this file and does not delete old bookings by itself.
 
+**Backup:** sign in at `/admin` and use "Full backup". It downloads the whole data file, including contact details and password hashes: keep it private. **Restore:** put the file at `DATA_DIR/parkshare-store.json` and restart the server.
+
 | Limit | Value |
 |---|---|
 | Changes through `/api/direct/*` | 30 per visitor (IP address) in 10 minutes |

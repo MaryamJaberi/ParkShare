@@ -790,7 +790,10 @@ export interface DirectShareBookingOwnerView extends DirectShareBookingPublic {
   guestPhone: string;
   guestUnit: string;
   guestPlate?: string;
+  guestResidency?: 'resident' | 'visitor';
   note?: string;
+  arrivedAtIso?: string;
+  leftAtIso?: string;
 }
 
 

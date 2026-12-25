@@ -214,6 +214,45 @@ test('full backup: platform owner only, and a restore brings everything back', a
   await r.stop();
 });
 
+test('arrived and left: only with the code or PIN, owner sees the times, leaving frees the spot', async () => {
+  const s = await start();
+  await s.call('POST', '/api/direct/spots', newSpot('P1'));
+  const book = (n, extra) => s.call('POST', '/api/direct/spots/test-p1/book', guest(n, extra));
+  const b = (await book(1, { startIso: inHours(0.1), endIso: inHours(5), guestResidency: 'resident' })).body;
+  const later = (await book(2, { startIso: inHours(20), endIso: inHours(22), guestResidency: 'nonsense' })).body;
+  const mark = (booking, action, auth) =>
+    s.call('POST', `/api/direct/bookings/${booking.booking.id}/presence`, { action, ...auth });
+  const code = { cancelCode: b.cancelCode };
+  const panel = async () =>
+    (await s.call('POST', '/api/direct/spots/test-p1/owner-panel', { ownerPin: PIN })).body.bookings.find(
+      (x) => x.id === b.booking.id
+    );
+
+  assert.equal((await mark(b, 'arrived', { cancelCode: 'WRONG1' })).status, 403);
+  assert.equal((await mark(b, 'left', code)).status, 409, 'cannot leave before arriving or starting');
+  assert.equal((await mark(later, 'arrived', { cancelCode: later.cancelCode })).status, 409, 'too early');
+
+  const arrived = await mark(b, 'arrived', code);
+  assert.equal(arrived.status, 200);
+  assert.equal((await mark(b, 'arrived', { ownerPin: PIN })).body.arrivedAtIso, arrived.body.arrivedAtIso);
+  assert.equal((await panel()).arrivedAtIso, arrived.body.arrivedAtIso);
+  assert.equal((await panel()).guestResidency, 'resident');
+  const open = JSON.stringify((await s.call('GET', '/api/direct/spots')).body);
+  assert.doesNotMatch(open, /arrivedAt|leftAt|Residency|nonsense/);
+
+  assert.equal((await mark(b, 'left', code)).status, 200);
+  assert.ok(Date.parse((await panel()).endIso) <= Date.now());
+  assert.equal((await mark(b, 'undo', code)).status, 200);
+  assert.equal((await panel()).endIso, b.booking.endIso);
+  assert.equal((await panel()).startIso, b.booking.startIso);
+
+  await mark(b, 'left', code);
+  assert.equal((await book(3, { startIso: inHours(1), endIso: inHours(3) })).status, 201, 'the spot is free again');
+  assert.equal((await mark(b, 'undo', code)).body.code, 'ALREADY_REBOOKED');
+  assert.ok((await panel()).leftAtIso);
+  await s.stop();
+});
+
 test('a deleted spot stays deleted after a restart', async () => {
   let s = await start();
   await s.call('POST', '/api/direct/spots/boston-177/claim-owner', { ownerPin: PIN });
