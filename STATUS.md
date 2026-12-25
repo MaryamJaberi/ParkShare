@@ -1,6 +1,6 @@
 # Project Status — ParkShare (`ParkShare`)
 
-Last verified: 2026-12-24, by reading the code, running the type-check, the build and `npm test`, and opening the Direct Share page in a browser. The live app was not checked: its address is not known (see Live Link).
+Last verified: 2026-12-25, by reading the code, running the type-check, the build and `npm test`, trying the booking page and the owner panel in a browser, and read-only checks of the live copy.
 
 > **Scope (decided 2026-12-04): one building.** Maryam's brief ([`docs/project-brief.fa.md`](docs/project-brief.fa.md)) describes a simple tool for one residential building, and that is the goal (see [`GOALS.md`](GOALS.md)). The multi-building "federated network" code is a prototype and optional future scope. This file describes what the code does today.
 
@@ -12,16 +12,18 @@ A web app (React front end + one Express server) for sharing parking spots betwe
 
 ## What Works Now
 Built and wired to real server endpoints (`server.ts`, data saved to a JSON file):
-- **Direct Neighbour Share** (`src/components/DirectNeighborShareView.tsx`, `/api/direct/*`): list spots, add your own spot (owner PIN), book instantly, cancel with a code, release a spot early or change the end time, owner panel (pause, edit all details, delete), "thank you" counter, one-time availability windows, optional €/hour contribution for non-sharers. No login and no approval. A spot takes bookings only after its owner has set a PIN. The €/hour amount is only shown and recorded; the app takes no payments.
+- **Direct Neighbour Share** (`src/components/DirectNeighborShareView.tsx`, `/api/direct/*`): list spots, add your own spot (owner PIN), book instantly, cancel with a code, release a spot early or change the end time, owner panel (pause, edit all details, delete), "arrived" and "left" buttons, "thank you" counter, one-time availability windows, optional €/hour contribution for non-sharers. No login and no approval. A spot takes bookings only after its owner has set a PIN. The €/hour amount is only shown and recorded; the app takes no payments.
+- **Arrived / left** (`src/components/MyBookingCard.tsx`, `POST /api/direct/bookings/:id/presence`): the guest's browser shows their booking at the top with one large button. "Left" frees the spot at once; a wrong tap can be undone for 10 minutes. Only the spot owner sees the times, in the owner panel. They are what people tapped, not a measurement.
+- **Resident question and saved details**: the booking form asks whether the person lives in the building. The answer goes to the owner with the booking; it is not checked and does not block anyone. Name, phone, unit, plate and this answer are remembered in the person's own browser for the next booking.
 - **Accounts and roles**: super admin from the server settings (a first-run setup form exists for local development only), manager registration, login/logout, password hashing (scrypt), bearer-token sessions.
 - **Building manager** (`BuildingManagerView.tsx`): create/edit buildings, upload a resident roster (the "whitelist"), invite links, renew the building code (a display label, not an encryption key), toggle spots, recall/relocate bookings, approve extended requests, load a Boston sample dataset.
 - **Resident whitelist signup**: residents can register only if their details match the manager's roster, with or without an invite link; mismatches are logged as blocked attempts.
 - **Resident app + bookings** (`ResidentAppView.tsx`, `AvailabilityBookingsView.tsx`): booking via the scoring pipeline in `src/engines/coreEngine.ts` (policy, availability, compatibility, weighted ranking, schedule optimiser, atomic booking, owner recall, notifications). These are real deterministic TypeScript functions, not an AI service.
-- **Super admin** (`SuperAdminView.tsx`): overview, create/suspend/delete managers, reset passwords, suspend residents, toggle a building's federation flag, delete direct spots.
+- **Super admin** (`SuperAdminView.tsx`): overview, create/suspend/delete managers, reset passwords, suspend residents, toggle a building's federation flag, delete direct spots, download a full backup of the data file.
 - **Privacy actions** (signed-in part): delete my reservations, export my data, log an export.
 - **Limits**: public changes, sign-in and code checks are rate limited; the values are in the [README](README.md#data-and-limits).
 - **Analytics**: Google Analytics, only when `GA_MEASUREMENT_ID` is set and the visitor agrees.
-- **Tests**: `npm test` runs 11 integration tests against the real server.
+- **Tests**: `npm test` runs 13 integration tests against the real server.
 - **UI languages**: Dutch, English, Persian, Arabic, Turkish, Spanish (RTL for fa/ar); help guide and guided tour.
 
 ## What Is Half-Done
@@ -37,8 +39,8 @@ Built and wired to real server endpoints (`server.ts`, data saved to a JSON file
 - The brief's "residents whitelist" exists only in the logged-in manager/resident flow. The default Direct Share page does **not** check the whitelist: anyone with the link can book or add a spot.
 
 ## Known Issues
-- **No resident check on Direct Share** (roadmap M1.3): anyone with the link can add a spot or book one.
-- **Contact details stay until the spot is deleted.** A booking keeps the guest's name, phone, unit and plate. Cancelling does not erase them, and there is no button to erase them. The booking form says so.
+- **No resident check on Direct Share** (roadmap M1.3): anyone with the link can add a spot or book one. The booking form asks about it but does not check the answer.
+- **Contact details stay until the spot is deleted.** A booking keeps the guest's name, phone, unit, plate, resident answer and arrived/left times. Cancelling does not erase them, and there is no button to erase them. The booking form says so.
 - **The data file is not encrypted by the app.** Protection depends on the host.
 - **Default spot**: the code still holds one building's name and bay number (roadmap M1.5).
 - **Unused files served with the app**: ten screenshots and one illustration in `public/assets/aistudio/`. No code uses them; two look like third-party material.
@@ -59,7 +61,7 @@ Built and wired to real server endpoints (`server.ts`, data saved to a JSON file
 - Design spec (Persian, pasted text): `docs/design-spec.fa.md`
 
 ## Live Link
-- **Unknown.** No address is in the code or the docs, there is no deploy workflow, and GitHub shows no deployments. The brief says a link was sent to the building management, so the app probably runs somewhere outside this repository.
+- A live copy is in use on Railway, with its data on a volume. The address is not listed here on purpose.
 - Before the next deploy: set `SUPER_ADMIN_USERNAME` and `SUPER_ADMIN_PASSWORD`, point `DATA_DIR` to durable storage, and check `TRUST_PROXY_HOPS`.
 - The portfolio (`maryamjaberi.github.io`) lists ParkShare as "Code only".
 - Needs Maryam: which address was sent, and is it still up?

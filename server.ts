@@ -98,7 +98,12 @@ interface StoredDirectBooking {
   guestUnit: string;
   guestUnitNormalized: string;
   guestPlate?: string;
+  guestResidency?: 'resident' | 'visitor';
   note?: string;
+  arrivedAtIso?: string;
+  leftAtIso?: string;
+  // The booked window before "left" shortened it, so a wrong tap can be undone.
+  windowBeforeLeaving?: { startIso: string; endIso: string };
   billingMode?: 'free' | 'sharer_free' | 'paid_contribution';
   estimatedEur?: number;
   cancelCode: string;
@@ -2154,6 +2159,25 @@ async function startServer() {
     res.json(buildAdminOverview());
   });
 
+  // Full copy of the data file, so the platform owner can keep a backup outside the host.
+  // To restore: put the file at DATA_DIR/parkshare-store.json and restart the server.
+  app.get('/api/admin/backup', requireAuth, requireSuperAdmin, (_req: AuthedRequest, res) => {
+    const day = new Date().toISOString().slice(0, 10);
+    store.privacyAudits.unshift({
+      id: `aud-backup-${Date.now()}`,
+      communityId: 'system',
+      timestamp: nowCet(),
+      category: 'gdpr_export',
+      summaryFa: 'نسخهٔ پشتیبان کامل توسط مدیر کل دریافت شد.',
+      summaryEn: 'Full backup downloaded by the platform owner.',
+      proofTag: 'FULL-BACKUP',
+    });
+    saveStore();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="parkshare-backup-${day}.json"`);
+    res.type('application/json').send(JSON.stringify(store, null, 2));
+  });
+
   app.post('/api/admin/managers', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
     const { username, password, displayName } = req.body ?? {};
     const cleanUser = String(username ?? '').trim().toLowerCase();
@@ -2514,7 +2538,10 @@ async function startServer() {
     guestPhone: b.guestPhone,
     guestUnit: b.guestUnit,
     guestPlate: b.guestPlate,
+    guestResidency: b.guestResidency,
     note: b.note,
+    arrivedAtIso: b.arrivedAtIso,
+    leftAtIso: b.leftAtIso,
   });
 
   const slugifyText = (raw: string): string =>
@@ -2810,7 +2837,7 @@ async function startServer() {
       return;
     }
 
-    const { startIso, endIso, guestName, guestPhone, guestUnit, guestPlate, purposeTag, note, acceptNonSharerFee } = req.body ?? {};
+    const { startIso, endIso, guestName, guestPhone, guestUnit, guestPlate, guestResidency, purposeTag, note, acceptNonSharerFee } = req.body ?? {};
     const startMs = Date.parse(String(startIso ?? ''));
     const endMs = Date.parse(String(endIso ?? ''));
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -3007,6 +3034,7 @@ async function startServer() {
       guestUnit: cleanUnit,
       guestUnitNormalized: normUnit,
       guestPlate: cleanPlate || undefined,
+      guestResidency: guestResidency === 'resident' || guestResidency === 'visitor' ? guestResidency : undefined,
       note: cleanNote || undefined,
       billingMode,
       estimatedEur,
@@ -3388,6 +3416,139 @@ async function startServer() {
     }
     saveStore();
     res.json({ ok: true, action: 'updated', booking: toPublicDirectBooking(booking) });
+  });
+
+  // D9. Arrived / Left (Guest via cancelCode OR Owner via ownerPin). The times are shown to the spot owner only.
+  const ARRIVE_EARLY_MS = 15 * MINUTE;
+  const LEAVE_LATE_MS = 24 * 60 * MINUTE;
+  const UNDO_MS = 10 * MINUTE;
+
+  app.post('/api/direct/bookings/:id/presence', (req, res) => {
+    const booking = store.directBookings.find((b) => b.id === req.params.id);
+    const spot = booking && store.directSpots.find((s) => s.id === booking.spotId);
+    if (!booking || !spot || booking.status !== 'Confirmed') {
+      res.status(404).json({
+        errorNl: 'Actieve reservering niet gevonden.',
+        errorEn: 'Active booking not found.',
+        errorFa: 'رزرو فعال یافت نشد.',
+      });
+      return;
+    }
+    if (tooManyWrongCodes(req, spot.id)) {
+      sendTooMany(res);
+      return;
+    }
+    const cancelCode = String(req.body?.cancelCode ?? '').trim().toUpperCase();
+    const ownerPin = String(req.body?.ownerPin ?? '').trim();
+    const allowed =
+      (cancelCode && cancelCode === booking.cancelCode) ||
+      (ownerPin && spot.ownerPinHash && verifyPassword(ownerPin, spot.ownerPinHash));
+    if (!allowed) {
+      noteWrongCode(req, spot.id);
+      res.status(403).json({
+        errorNl: 'Ongeldige code of eigenaar-pincode.',
+        errorEn: 'Invalid cancel code or owner PIN.',
+        errorFa: 'کد رزرو یا پین مالک نامعتبر است.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const startMs = Date.parse(booking.startIso);
+    const endMs = Date.parse(booking.endIso);
+    const nowIso = new Date(now).toISOString();
+    const notNow = () =>
+      res.status(409).json({
+        code: 'PRESENCE_NOT_NOW',
+        errorNl: 'Dit kan op dit moment niet voor deze reservering.',
+        errorEn: 'This is not possible for this booking right now.',
+        errorFa: 'این کار الان برای این رزرو ممکن نیست.',
+      });
+    const updateFee = () => {
+      if (booking.billingMode !== 'paid_contribution') return;
+      const hours = Math.max(0.5, (Date.parse(booking.endIso) - Date.parse(booking.startIso)) / 3_600_000);
+      const rate = Number.isFinite(Number(spot.nonSharerHourlyEur)) ? Number(spot.nonSharerHourlyEur) : 2;
+      booking.estimatedEur = Math.round(Math.ceil(hours) * rate * 100) / 100;
+    };
+
+    switch (req.body?.action) {
+      case 'arrived':
+        // A second tap keeps the first time.
+        if (!booking.arrivedAtIso) {
+          if (booking.leftAtIso || now < startMs - ARRIVE_EARLY_MS || now >= endMs) {
+            notNow();
+            return;
+          }
+          booking.arrivedAtIso = nowIso;
+        }
+        break;
+
+      case 'left':
+        if (!booking.leftAtIso) {
+          if ((now < startMs && !booking.arrivedAtIso) || now > endMs + LEAVE_LATE_MS) {
+            notNow();
+            return;
+          }
+          booking.leftAtIso = nowIso;
+          if (now < endMs) {
+            booking.windowBeforeLeaving = { startIso: booking.startIso, endIso: booking.endIso };
+            if (now <= startMs) booking.startIso = booking.arrivedAtIso!;
+            booking.endIso = nowIso;
+            updateFee();
+          }
+        }
+        break;
+
+      case 'undo': {
+        const lastIso = booking.leftAtIso ?? booking.arrivedAtIso;
+        if (!lastIso || now - Date.parse(lastIso) > UNDO_MS) {
+          notNow();
+          return;
+        }
+        if (!booking.leftAtIso) {
+          delete booking.arrivedAtIso;
+          break;
+        }
+        const before = booking.windowBeforeLeaving;
+        if (before) {
+          const taken = store.directBookings.some(
+            (b) =>
+              b.id !== booking.id &&
+              b.spotId === spot.id &&
+              b.status === 'Confirmed' &&
+              Date.parse(before.startIso) < Date.parse(b.endIso) &&
+              Date.parse(before.endIso) > Date.parse(b.startIso)
+          );
+          if (taken) {
+            res.status(409).json({
+              code: 'ALREADY_REBOOKED',
+              errorNl: 'Een andere buur heeft de plek intussen gereserveerd.',
+              errorEn: 'Another neighbor has booked the spot in the meantime.',
+              errorFa: 'در این فاصله همسایهٔ دیگری این جا را رزرو کرده است.',
+            });
+            return;
+          }
+          booking.startIso = before.startIso;
+          booking.endIso = before.endIso;
+          delete booking.windowBeforeLeaving;
+          updateFee();
+        }
+        delete booking.leftAtIso;
+        break;
+      }
+
+      default:
+        res.status(400).json({ errorEn: 'Unknown action.' });
+        return;
+    }
+
+    saveStore();
+    res.json({
+      ok: true,
+      booking: toPublicDirectBooking(booking),
+      arrivedAtIso: booking.arrivedAtIso ?? null,
+      leftAtIso: booking.leftAtIso ?? null,
+    });
   });
 
   // Mount Vite middleware in dev or serve static dist in prod

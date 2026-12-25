@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Car,
   CheckCircle2,
+  DatabaseBackup,
   Download,
   Eye,
   EyeOff,
@@ -40,6 +41,7 @@ interface Props {
   overview: AdminOverviewPayload | null;
   loading: boolean;
   onRefresh: () => Promise<void>;
+  onDownloadBackup: () => Promise<boolean>;
   onCreateManager: (payload: {
     displayName: string;
     username: string;
@@ -77,6 +79,7 @@ export const SuperAdminView: React.FC<Props> = ({
   overview,
   loading,
   onRefresh,
+  onDownloadBackup,
   onCreateManager,
   onToggleManagerSuspend,
   onResetManagerPassword,
@@ -85,6 +88,7 @@ export const SuperAdminView: React.FC<Props> = ({
   onToggleBuildingFederation,
 }) => {
   // Manager filters & modals
+  const [backupState, setBackupState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const [mgrQuery, setMgrQuery] = useState('');
   const [mgrStatusFilter, setMgrStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -195,6 +199,11 @@ export const SuperAdminView: React.FC<Props> = ({
         r.unitNumber.toLowerCase().includes(q)
     );
   }, [residents, resQuery]);
+
+  const handleBackup = async () => {
+    setBackupState('busy');
+    setBackupState((await onDownloadBackup()) ? 'done' : 'failed');
+  };
 
   const handleExportReport = () => {
     if (!overview) return;
@@ -336,6 +345,16 @@ export const SuperAdminView: React.FC<Props> = ({
 
           <button
             type="button"
+            onClick={handleBackup}
+            disabled={backupState === 'busy'}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            <DatabaseBackup className="w-3.5 h-3.5" />
+            <span>{t(lang, 'نسخهٔ پشتیبان کامل', 'Full backup')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setCreateError(null);
               setShowCreateModal(true);
@@ -347,6 +366,25 @@ export const SuperAdminView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {(backupState === 'done' || backupState === 'failed') && (
+        <p
+          role="status"
+          className={`text-xs sm:text-sm rounded-xl border px-3 py-2 ${
+            backupState === 'done'
+              ? 'text-emerald-900 bg-emerald-50 border-emerald-200'
+              : 'text-rose-900 bg-rose-50 border-rose-200'
+          }`}
+        >
+          {backupState === 'done'
+            ? t(
+                lang,
+                'فایل پشتیبان دانلود شد. اطلاعات تماس همسایه‌ها در آن است؛ آن را در جای امن نگه دار و برای کسی نفرست.',
+                'Backup downloaded. It contains neighbours’ contact details: keep it somewhere safe and do not share it.'
+              )
+            : t(lang, 'دانلود نشد. دوباره امتحان کن.', 'Download failed. Please try again.')}
+        </p>
+      )}
 
       {/* SECTION 1: PLATFORM OVERVIEW DASHBOARD */}
       {activeSection === 'overview' && stats && (
