@@ -31,7 +31,7 @@ All settings are environment variables; [.env.example](.env.example) lists them.
 
 ## Data and limits
 
-Runtime data is written to `data/parkshare-store.json`. It holds residents' personal data: never commit it (`data/` is in `.gitignore`). The app does not encrypt this file and does not delete old bookings by itself.
+Runtime data is written to `data/parkshare-store.json`. It holds residents' personal data: never commit it (`data/` is in `.gitignore`). The app does not encrypt this file. The guest's details in a Direct Share booking are erased 30 days after it ends (checked at start and every hour); the booking itself stays, without a name. A downloaded backup keeps the details, so delete old backup files yourself.
 
 **Backup:** sign in at `/admin` and use "Full backup". It downloads the whole data file, including contact details and password hashes: keep it private. **Restore:** put the file at `DATA_DIR/parkshare-store.json` and restart the server.
 

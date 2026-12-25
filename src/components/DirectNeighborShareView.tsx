@@ -1582,9 +1582,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     {' '}
                     {t(
                       lang,
-                      'ساکن بودن و زمان «رسیدم» و «رفتم» را هم فقط مالک می‌بیند. مدیر سایت برای نسخهٔ پشتیبان به داده‌ها دسترسی دارد. این اطلاعات تا وقتی مالک این پارکینگ را حذف کند، روی سرور می‌ماند؛ با لغو رزرو پاک نمی‌شود.',
-                      'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.',
-                      'De eigenaar ziet ook of u hier woont en wanneer u op “Ik ben er” of “Ik ben weg” tikt. De sitebeheerder kan voor back-ups bij de gegevens. Ze blijven op de server totdat de eigenaar deze plek verwijdert; annuleren wist ze niet.'
+                      'ساکن بودن و زمان «رسیدم» و «رفتم» را هم فقط مالک می‌بیند. مدیر سایت برای نسخهٔ پشتیبان به داده‌ها دسترسی دارد. مشخصات شما ۳۰ روز بعد از پایان رزرو خودکار از سایت پاک می‌شود.',
+                      'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. Your details are erased from this site automatically 30 days after the booking ends.',
+                      'De eigenaar ziet ook of u hier woont en wanneer u op “Ik ben er” of “Ik ben weg” tikt. De sitebeheerder kan voor back-ups bij de gegevens. Uw gegevens worden 30 dagen na het einde van de reservering automatisch van deze site gewist.'
                     )}
                   </p>
                 </div>
@@ -2544,7 +2544,9 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-slate-900">
-                                    {b.guestName} · {t(lang, 'واحد', 'Unit', 'Woning')} {b.guestUnit}
+                                    {b.contactErased
+                                      ? t(lang, 'مشخصات بعد از ۳۰ روز پاک شد', 'Details erased after 30 days', 'Gegevens na 30 dagen gewist')
+                                      : `${b.guestName} · ${t(lang, 'واحد', 'Unit', 'Woning')} ${b.guestUnit}`}
                                     {b.guestResidency && (
                                       <span className="font-semibold text-slate-600">
                                         {' '}·{' '}
@@ -2575,6 +2577,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                 <div className="text-[11px] text-slate-700">
                                   {formatDateTime(b.startIso, lang)} {dirArrow} {formatDateTime(b.endIso, lang)}
                                 </div>
+                                {!b.contactErased && (
                                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                   <a
                                     href={`tel:${b.guestPhone}`}
@@ -2600,6 +2603,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                     </span>
                                   )}
                                 </div>
+                                )}
                                 {b.note && <div className="text-[11px] text-slate-600 italic">“{b.note}”</div>}
                                 {b.status === 'Confirmed' && (
                                   <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -2631,7 +2635,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                                         {t(lang, 'آزادسازی فوری (مالک)', 'Release now (Owner)', 'Nu vrijgeven (Eigenaar)')}
                                       </button>
                                     )}
-                                    {!b.leftAtIso && (
+                                    {!b.leftAtIso && !b.contactErased && (
                                       <button
                                         type="button"
                                         onClick={() => handleCancelBooking(b.id, { ownerPin: ownerUnlocked.pin })}
