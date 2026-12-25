@@ -253,6 +253,36 @@ test('arrived and left: only with the code or PIN, owner sees the times, leaving
   await s.stop();
 });
 
+test('contact details are erased 30 days after a booking ends, newer ones stay', async () => {
+  let s = await start();
+  await s.call('POST', '/api/direct/spots', newSpot('R1'));
+  for (const n of [1, 2, 3]) {
+    const times = { startIso: inHours(n * 10), endIso: inHours(n * 10 + 2), guestPlate: 'PLATE', note: 'NOTE' };
+    assert.equal((await s.call('POST', '/api/direct/spots/test-r1/book', guest(n, times))).status, 201);
+  }
+  await s.stop();
+  const data = JSON.parse(fs.readFileSync(s.storePath, 'utf8'));
+  const days = { '0600000001': 31, '0600000002': 29, '0600000003': 31 };
+  for (const b of data.directBookings) {
+    const end = Date.now() - days[b.guestPhone] * 24 * 3600e3;
+    b.startIso = new Date(end - 7200e3).toISOString();
+    b.endIso = new Date(end).toISOString();
+    if (b.guestPhone === '0600000003') b.status = 'Cancelled';
+  }
+  fs.writeFileSync(s.storePath, JSON.stringify(data));
+
+  s = await start({ dir: s.dir });
+  const saved = JSON.parse(fs.readFileSync(s.storePath, 'utf8')).directBookings;
+  assert.equal(saved.length, 3);
+  const erased = saved.filter((b) => b.contactErasedAtIso);
+  assert.equal(erased.length, 2);
+  assert.doesNotMatch(JSON.stringify(erased), /0600000|Test Guest|PLATE|NOTE|T[13]"/);
+  assert.equal(saved.find((b) => !b.contactErasedAtIso).guestPhone, '0600000002');
+  const panel = await s.call('POST', '/api/direct/spots/test-r1/owner-panel', { ownerPin: PIN });
+  assert.equal(panel.body.bookings.filter((b) => b.contactErased).length, 2);
+  await s.stop();
+});
+
 test('a deleted spot stays deleted after a restart', async () => {
   let s = await start();
   await s.call('POST', '/api/direct/spots/boston-177/claim-owner', { ownerPin: PIN });

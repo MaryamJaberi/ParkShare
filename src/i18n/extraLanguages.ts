@@ -1,6 +1,5 @@
 // Arabic (العربية), Turkish (Türkçe), and Spanish (Español) UI translation dictionaries
 export const EN_TO_AR: Record<string, string> = {
-  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "تبقى هذه البيانات على الخادم حتى يحذف المالك هذا الموقف؛ إلغاء الحجز لا يمحوها.",
   "WhatsApp (optional; shown to people who book)": "واتساب (اختياري؛ يظهر لمن يحجز)",
   "Visitor statistics consent": "الموافقة على إحصاءات الزيارات",
   "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "هل تسمح لنا بقياس الزيارات عبر Google Analytics؟ يخزّن ذلك ملفات تعريف ارتباط ويرسل بيانات إلى Google. يعمل التطبيق كاملاً بدونه.",
@@ -193,12 +192,12 @@ export const EN_TO_AR: Record<string, string> = {
   'Mark arrived': 'تسجيل الوصول',
   'Mark left': 'تسجيل المغادرة',
   'Tap “I’ve left” at the top of the page to free the spot for neighbors right away.': 'اضغط «غادرت» في أعلى الصفحة ليصبح الموقف متاحاً للجيران فوراً.',
-  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.': 'يرى المالك أيضاً هل تسكن هنا ومتى تضغط «وصلت» أو «غادرت». يمكن لمسؤول الموقع الوصول إلى البيانات للنسخ الاحتياطي. تبقى هذه البيانات على الخادم حتى يحذف المالك هذا الموقف، وإلغاء الحجز لا يمحوها.',
+  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. Your details are erased from this site automatically 30 days after the booking ends.': 'يرى المالك أيضاً هل تسكن هنا ومتى تضغط «وصلت» أو «غادرت». يمكن لمسؤول الموقع الوصول إلى البيانات للنسخ الاحتياطي. تُحذف بياناتك تلقائياً من الموقع بعد 30 يوماً من انتهاء الحجز.',
   'Cancelled': 'ملغى',
+  'Details erased after 30 days': 'حُذفت البيانات بعد 30 يوماً',
 };
 
 export const EN_TO_TR: Record<string, string> = {
-  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "Bu bilgiler, sahibi bu yeri silene kadar sunucuda kalır; rezervasyonu iptal etmek bunları silmez.",
   "WhatsApp (optional; shown to people who book)": "WhatsApp (isteğe bağlı; rezervasyon yapanlar görür)",
   "Visitor statistics consent": "Ziyaret istatistikleri izni",
   "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "Ziyaretleri Google Analytics ile ölçebilir miyiz? Bu, çerez kaydeder ve Google'a veri gönderir. Uygulama bu olmadan da eksiksiz çalışır.",
@@ -391,12 +390,12 @@ export const EN_TO_TR: Record<string, string> = {
   'Mark arrived': 'Geldi olarak işaretle',
   'Mark left': 'Ayrıldı olarak işaretle',
   'Tap “I’ve left” at the top of the page to free the spot for neighbors right away.': 'Yeri hemen komşulara açmak için sayfanın üstündeki “Ayrıldım”a dokunun.',
-  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.': 'Yer sahibi burada oturup oturmadığınızı ve “Geldim” ya da “Ayrıldım”a ne zaman dokunduğunuzu da görür. Site yöneticisi yedekleme için verilere erişebilir. Bu bilgiler, sahibi bu yeri silene kadar sunucuda kalır; rezervasyonu iptal etmek onları silmez.',
+  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. Your details are erased from this site automatically 30 days after the booking ends.': 'Yer sahibi burada oturup oturmadığınızı ve “Geldim” ya da “Ayrıldım”a ne zaman dokunduğunuzu da görür. Site yöneticisi yedekleme için verilere erişebilir. Bilgileriniz, rezervasyon bittikten 30 gün sonra siteden otomatik olarak silinir.',
   'Cancelled': 'İptal edildi',
+  'Details erased after 30 days': 'Bilgiler 30 gün sonra silindi',
 };
 
 export const EN_TO_ES: Record<string, string> = {
-  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "Estos datos permanecen en el servidor hasta que el propietario elimine esta plaza; cancelar una reserva no los borra.",
   "WhatsApp (optional; shown to people who book)": "WhatsApp (opcional; visible para quien reserve)",
   "Visitor statistics consent": "Consentimiento para estadísticas de visitas",
   "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "¿Podemos medir las visitas con Google Analytics? Esto guarda cookies y envía datos a Google. La aplicación funciona por completo sin ello.",
@@ -589,6 +588,7 @@ export const EN_TO_ES: Record<string, string> = {
   'Mark arrived': 'Marcar llegada',
   'Mark left': 'Marcar salida',
   'Tap “I’ve left” at the top of the page to free the spot for neighbors right away.': 'Toca «Me he ido» arriba para liberar la plaza al momento.',
-  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.': 'El propietario también ve si vives aquí y cuándo tocas «He llegado» o «Me he ido». El administrador del sitio puede acceder a los datos para copias de seguridad. Estos datos permanecen en el servidor hasta que el propietario elimine la plaza; cancelar no los borra.',
+  'The owner also sees whether you live here and when you tap “arrived” or “left”. The site administrator can access the data for backups. Your details are erased from this site automatically 30 days after the booking ends.': 'El propietario también ve si vives aquí y cuándo tocas «He llegado» o «Me he ido». El administrador del sitio puede acceder a los datos para copias de seguridad. Tus datos se borran automáticamente del sitio 30 días después de que termine la reserva.',
   'Cancelled': 'Cancelada',
+  'Details erased after 30 days': 'Datos borrados tras 30 días',
 };

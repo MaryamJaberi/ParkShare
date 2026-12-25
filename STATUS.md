@@ -23,7 +23,7 @@ Built and wired to real server endpoints (`server.ts`, data saved to a JSON file
 - **Privacy actions** (signed-in part): delete my reservations, export my data, log an export.
 - **Limits**: public changes, sign-in and code checks are rate limited; the values are in the [README](README.md#data-and-limits).
 - **Analytics**: Google Analytics, only when `GA_MEASUREMENT_ID` is set and the visitor agrees.
-- **Tests**: `npm test` runs 13 integration tests against the real server.
+- **Tests**: `npm test` runs 14 integration tests against the real server.
 - **UI languages**: Dutch, English, Persian, Arabic, Turkish, Spanish (RTL for fa/ar); help guide and guided tour.
 
 ## What Is Half-Done
@@ -35,12 +35,12 @@ Built and wired to real server endpoints (`server.ts`, data saved to a JSON file
 - **Storage**: one JSON file (`data/parkshare-store.json`), no database. On a container host such as Cloud Run this file is not durable — data is lost when the instance restarts. Only one copy of the server may use the file at a time.
 - **Sessions** are kept in memory: every server restart logs everyone out.
 - **No CI workflow**: the tests and the type-check run only by hand. No automated test covers the screens.
-- **Retention**: a manager can choose a retention period, but nothing is deleted automatically yet.
+- **Retention**: Direct Share erases the guest's details 30 days after a booking ends. In the signed-in part a manager can choose a retention period, but nothing is deleted automatically there yet.
 - The brief's "residents whitelist" exists only in the logged-in manager/resident flow. The default Direct Share page does **not** check the whitelist: anyone with the link can book or add a spot.
 
 ## Known Issues
 - **No resident check on Direct Share** (roadmap M1.3): anyone with the link can add a spot or book one. The booking form asks about it but does not check the answer.
-- **Contact details stay until the spot is deleted.** A booking keeps the guest's name, phone, unit, plate, resident answer and arrived/left times. Cancelling does not erase them, and there is no button to erase them. The booking form says so.
+- **No erase-on-request button on Direct Share.** Details go automatically 30 days after a booking ends; cancelling does not erase them sooner.
 - **The data file is not encrypted by the app.** Protection depends on the host.
 - **Default spot**: the code still holds one building's name and bay number (roadmap M1.5).
 - **Unused files served with the app**: ten screenshots and one illustration in `public/assets/aistudio/`. No code uses them; two look like third-party material.

@@ -794,6 +794,7 @@ export interface DirectShareBookingOwnerView extends DirectShareBookingPublic {
   note?: string;
   arrivedAtIso?: string;
   leftAtIso?: string;
+  contactErased?: boolean;
 }
 
 

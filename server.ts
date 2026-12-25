@@ -104,6 +104,7 @@ interface StoredDirectBooking {
   leftAtIso?: string;
   // The booked window before "left" shortened it, so a wrong tap can be undone.
   windowBeforeLeaving?: { startIso: string; endIso: string };
+  contactErasedAtIso?: string;
   billingMode?: 'free' | 'sharer_free' | 'paid_contribution';
   estimatedEur?: number;
   cancelCode: string;
@@ -216,11 +217,42 @@ function writeStoreFile(data: ParkShareStore): void {
   }
 }
 
+const CONTACT_RETENTION_DAYS = 30;
+
+// Erase the guest's personal details once a booking (also a cancelled one) ended this long ago.
+// The booking itself stays, so the counts and the calendar history remain right.
+function eraseOldContactDetails(data: ParkShareStore, now = Date.now()): number {
+  const limit = now - CONTACT_RETENTION_DAYS * 24 * 3_600_000;
+  let erased = 0;
+  for (const b of data.directBookings) {
+    if (b.contactErasedAtIso || !(Date.parse(b.endIso) < limit)) continue;
+    b.guestName = '';
+    b.guestPhone = '';
+    b.guestPhoneNormalized = '';
+    b.guestUnit = '';
+    b.guestUnitNormalized = '';
+    b.cancelCode = '';
+    delete b.guestPlate;
+    delete b.guestResidency;
+    delete b.note;
+    b.contactErasedAtIso = new Date(now).toISOString();
+    erased += 1;
+  }
+  return erased;
+}
+
 let store: ParkShareStore = loadStore();
 const sessions = new Map<string, SessionInfo>();
 
 function saveStore(): void {
   writeStoreFile(store);
+}
+
+function runContactRetention(): void {
+  const erased = eraseOldContactDetails(store);
+  if (erased === 0) return;
+  saveStore();
+  console.log(`Erased the contact details of ${erased} booking(s) that ended over ${CONTACT_RETENTION_DAYS} days ago.`);
 }
 
 function hashPassword(password: string): string {
@@ -2542,6 +2574,7 @@ async function startServer() {
     note: b.note,
     arrivedAtIso: b.arrivedAtIso,
     leftAtIso: b.leftAtIso,
+    contactErased: Boolean(b.contactErasedAtIso),
   });
 
   const slugifyText = (raw: string): string =>
@@ -3571,6 +3604,9 @@ async function startServer() {
       res.sendFile(distIndex);
     });
   }
+
+  runContactRetention();
+  setInterval(runContactRetention, 3_600_000).unref();
 
   const port = Number(process.env.PORT || 3000);
   app.listen(port, '0.0.0.0', () => {
