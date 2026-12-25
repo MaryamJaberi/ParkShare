@@ -32,6 +32,7 @@ import {
 } from '../types/parkshare';
 import { t } from '../i18n/translations';
 import { trackEvent } from '../utils/analytics';
+import { forgetGuest, readGuest, Residency, SavedGuest, saveGuest } from '../utils/guestProfile';
 import { ARRIVE_EARLY_MS, formatClock, MyBookingCard, PresenceAction, PresenceTimes } from './MyBookingCard';
 import { VisualDateTimePicker } from './VisualDateTimePicker';
 
@@ -40,16 +41,6 @@ interface Props {
   initialSpotSlug?: string | null;
   initialBuildingSlug?: string | null;
   onBackToMain: () => void;
-}
-
-type Residency = 'resident' | 'visitor';
-
-interface SavedGuest {
-  name?: string;
-  phone?: string;
-  unit?: string;
-  plate?: string;
-  residency?: Residency;
 }
 
 function readStored<T extends object>(key: string): Partial<T> {
@@ -166,13 +157,15 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   const [endLocal, setEndLocal] = useState(defaultEnd);
   const [purposeTag, setPurposeTag] = useState<'visite' | 'temporary' | 'delivery'>('visite');
   // The neighbour's own details, kept in this browser only, so the next booking is quick.
-  const [savedGuest] = useState<SavedGuest>(() => readStored<SavedGuest>('parkshare_guest_v1'));
+  const [savedGuest] = useState<SavedGuest>(readGuest);
   const [guestName, setGuestName] = useState(savedGuest.name ?? '');
   const [guestPhone, setGuestPhone] = useState(savedGuest.phone ?? '');
   const [guestUnit, setGuestUnit] = useState(savedGuest.unit ?? '');
   const [guestPlate, setGuestPlate] = useState(savedGuest.plate ?? '');
   const [guestResidency, setGuestResidency] = useState<Residency | null>(savedGuest.residency ?? null);
   const [editingProfile, setEditingProfile] = useState(!isProfileComplete(savedGuest));
+  // Someone who has said that they live here is not asked again, unless they want to change it.
+  const [askResidency, setAskResidency] = useState(savedGuest.residency !== 'resident');
   // Arrived/left times of this browser's own bookings; other neighbours never get them.
   const [presence, setPresence] = useState<Record<string, PresenceTimes>>(
     () => readStored<Record<string, PresenceTimes>>('parkshare_presence_v1') as Record<string, PresenceTimes>
@@ -612,11 +605,15 @@ export const DirectNeighborShareView: React.FC<Props> = ({
         estimatedEur: Number(data.booking?.estimatedEur || 0),
       });
       // Save guest details & cancel code locally in their own browser for 1-tap future bookings/cancellations
+      saveGuest({
+        name: guestName,
+        phone: guestPhone,
+        unit: guestUnit,
+        plate: guestPlate,
+        residency: guestResidency ?? undefined,
+      });
+      if (guestResidency === 'resident') setAskResidency(false);
       try {
-        localStorage.setItem(
-          'parkshare_guest_v1',
-          JSON.stringify({ name: guestName, phone: guestPhone, unit: guestUnit, plate: guestPlate, residency: guestResidency })
-        );
         if (data.booking?.id && data.cancelCode) {
           const nextCodes = { ...savedCancelCodes, [data.booking.id]: data.cancelCode };
           setSavedCancelCodes(nextCodes);
@@ -942,16 +939,13 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   };
 
   const handleForgetProfile = () => {
-    try {
-      localStorage.removeItem('parkshare_guest_v1');
-    } catch {
-      // Ignore storage errors in private browsing
-    }
+    forgetGuest();
     setGuestName('');
     setGuestPhone('');
     setGuestUnit('');
     setGuestPlate('');
     setGuestResidency(null);
+    setAskResidency(true);
     setEditingProfile(true);
   };
 
@@ -1627,7 +1621,21 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                 </div>
               )}
 
-              {editingProfile && (
+              {editingProfile && !askResidency && (
+                <p className="text-sm text-slate-700">
+                  <Check className="w-4 h-4 inline-block me-1 text-emerald-700" aria-hidden="true" />
+                  {t(lang, 'ساکن همین ساختمان هستی.', 'You live in this building.', 'U woont in dit gebouw.')}{' '}
+                  <button
+                    type="button"
+                    onClick={() => setAskResidency(true)}
+                    className="min-h-[44px] px-1 font-bold text-[#5A2FA8] hover:underline"
+                  >
+                    {t(lang, 'تغییر', 'Change', 'Wijzigen')}
+                  </button>
+                </p>
+              )}
+
+              {editingProfile && askResidency && (
               <fieldset className="space-y-1.5">
                 <legend className="text-xs font-semibold text-slate-700">
                   {t(lang, 'ساکن همین ساختمان هستی؟ *', 'Do you live in this building? *', 'Woont u in dit gebouw? *')}
@@ -1652,7 +1660,10 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                         name="guest-residency"
                         required
                         checked={guestResidency === option.id}
-                        onChange={() => setGuestResidency(option.id)}
+                        onChange={() => {
+                          setGuestResidency(option.id);
+                          saveGuest({ residency: option.id });
+                        }}
                         className="accent-[#6E41C4]"
                       />
                       {option.label}

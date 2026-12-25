@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AccessPolicyLevel, Language } from '../types/parkshare';
 import { formatMinutes, t } from '../i18n/translations';
+import { readGuest } from '../utils/guestProfile';
 
 export interface AuthAccount {
   id: string;
@@ -24,6 +25,8 @@ export interface AuthAccount {
 }
 
 interface VerifiedWhitelistPayload {
+  /** Set when the person is not on the list and joins by declaring residency. */
+  declareFor?: VerifiedWhitelistPayload['community'][];
   entry: {
     id: string;
     communityId: string;
@@ -123,6 +126,9 @@ export const AuthView: React.FC<Props> = ({
   const [identifier, setIdentifier] = useState('');
   const [unitOrBay, setUnitOrBay] = useState('');
   const [verifiedData, setVerifiedData] = useState<VerifiedWhitelistPayload | null>(null);
+  const [fullName, setFullName] = useState('');
+  const [declared, setDeclared] = useState(false);
+  const [declaredBay, setDeclaredBay] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -266,6 +272,32 @@ export const AuthView: React.FC<Props> = ({
         setError(lang === 'fa' ? data.errorFa || data.error : data.errorEn || data.error);
         return;
       }
+      if (data.needsDeclaration) {
+        const [first] = data.communities;
+        setVerifiedData({
+          declareFor: data.communities,
+          community: first,
+          entry: {
+            id: '',
+            communityId: first.id,
+            ownerName: '',
+            unitNumber: unitOrBay.trim(),
+            bayCode: '',
+            floorOrZone: '',
+            evCharging: false,
+          },
+        });
+        // Already said on the public Boston page: do not ask again.
+        const guest = readGuest();
+        setDeclared(
+          guest.residency === 'resident' && data.communities.length === 1 && /^boston\b/i.test(first.name)
+        );
+        setFullName((name) => name || guest.name || '');
+        setShareMyBay(false);
+        setAccessPolicy(first.allowedUsagePolicies[0] ?? 'residents_only');
+        if (!first.allowPaidSharing) setIsFree(true);
+        return;
+      }
       setVerifiedData(data);
       const allowed = data.community.allowedUsagePolicies as AccessPolicyLevel[];
       setAccessPolicy(allowed[0] ?? 'residents_only');
@@ -303,6 +335,14 @@ export const AuthView: React.FC<Props> = ({
           accessPolicy,
           evCharging: verifiedData.entry.evCharging,
           graceNoticeMinutes: 30,
+          ...(verifiedData.declareFor
+            ? {
+                declaredResident: declared,
+                communityId: verifiedData.community.id,
+                fullName: fullName.trim(),
+                bayCode: declaredBay.trim(),
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -361,13 +401,14 @@ export const AuthView: React.FC<Props> = ({
                 <ShieldCheck className="w-5 h-5 text-[#9EEAD8] shrink-0 mt-0.5" />
                 <div>
                   <div className="text-sm font-semibold text-white">
-                    {t(lang, 'ورود فقط با لیست رسمی مدیر', 'Manager Whitelist Only')}
+                    {t(lang, 'فقط برای ساکنان ساختمان', 'For building residents only', 'Alleen voor bewoners')}
                   </div>
                   <p className="text-xs text-[#D9CEF7] mt-1 leading-relaxed">
                     {t(
                       lang,
-                      'هیچ فرد خارج از لیست مجاز ساختمان نمی‌تواند ثبت‌نام کند یا ظرفیت پارکینگ‌ها را ببیند.',
-                      'Outsiders cannot register or view building parking availability.'
+                      'هر ساختمان ساکنانش را با لیست مدیر یا با اعلام خود ساکن می‌پذیرد.',
+                      'Each building admits residents from the manager’s list or by their own declaration.',
+                      'Elk gebouw laat bewoners toe via de lijst van de beheerder of via een eigen verklaring.'
                     )}
                   </p>
                 </div>
@@ -958,7 +999,7 @@ export const AuthView: React.FC<Props> = ({
                     <h2 className="text-lg font-bold text-slate-900">
                       {verifiedData
                         ? t(lang, 'ساخت نام کاربری و تنظیم پارکینگ', 'Create Login & Bay Settings')
-                        : t(lang, 'احراز هویت در لیست رسمی ساختمان', 'Verify Against Building List')}
+                        : t(lang, 'مشخصات ساکن', 'Your resident details', 'Uw bewonersgegevens')}
                     </h2>
                   </div>
 
@@ -999,13 +1040,14 @@ export const AuthView: React.FC<Props> = ({
                     <p className="text-xs text-slate-500 leading-relaxed">
                       {t(
                         lang,
-                        'فقط ساکنانی که مدیر ساختمان مشخصاتشان را در لیست رسمی وارد کرده، می‌توانند نام کاربری و رمز عبور بسازند.',
-                        'Only residents registered on the manager’s official list can activate an account.'
+                        'اگر مدیر ساختمان شما را ثبت کرده، همان ایمیل یا تلفن را بنویسید.',
+                        'If your building manager registered you, use the same email or phone.',
+                        'Heeft de beheerder u geregistreerd? Gebruik dan hetzelfde e-mailadres of telefoonnummer.'
                       )}
                     </p>
                     <div>
                       <label htmlFor="wl-id" className="block text-xs font-medium text-slate-700 mb-1.5">
-                        {t(lang, 'ایمیل یا شماره تلفن ثبت‌شده نزد مدیر', 'Registered Email or Phone')}
+                        {t(lang, 'ایمیل یا شماره تلفن', 'Email or phone', 'E-mailadres of telefoonnummer')}
                       </label>
                       <input
                         id="wl-id"
@@ -1039,11 +1081,74 @@ export const AuthView: React.FC<Props> = ({
                       className="w-full h-12 inline-flex items-center justify-center gap-2 text-sm font-semibold ps-violet-btn text-white rounded-2xl active:scale-[0.99] transition-all disabled:opacity-50"
                     >
                       <KeyRound className="w-4 h-4" />
-                      {loading ? t(lang, 'در حال بررسی...', 'Checking...') : t(lang, 'بررسی لیست و ادامه', 'Verify & Continue')}
+                      {loading ? t(lang, 'در حال بررسی...', 'Checking...') : t(lang, 'ادامه', 'Continue', 'Doorgaan')}
                     </button>
                   </form>
                 ) : (
                   <form onSubmit={handleCompleteResidentSignup} className="space-y-4">
+                    {verifiedData.declareFor ? (
+                      <div className="space-y-3">
+                        {verifiedData.declareFor.length > 1 && (
+                          <div>
+                            <label htmlFor="reg-building" className="block text-xs font-medium text-slate-700 mb-1.5">
+                              {t(lang, 'ساختمان شما', 'Your building', 'Uw gebouw')}
+                            </label>
+                            <select
+                              id="reg-building"
+                              value={verifiedData.community.id}
+                              onChange={(e) => {
+                                const community = verifiedData.declareFor!.find((c) => c.id === e.target.value)!;
+                                setVerifiedData({ ...verifiedData, community });
+                                setAccessPolicy(community.allowedUsagePolicies[0] ?? 'residents_only');
+                                if (!community.allowPaidSharing) setIsFree(true);
+                                setDeclared(false);
+                              }}
+                              className="w-full h-11 px-3 text-sm bg-white border border-slate-200 rounded-xl"
+                            >
+                              {verifiedData.declareFor.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {lang === 'fa' ? c.nameFa : c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        <div>
+                          <label htmlFor="reg-name" className="block text-xs font-medium text-slate-700 mb-1.5">
+                            {t(lang, 'نام شما', 'Your name', 'Uw naam')}
+                          </label>
+                          <input
+                            id="reg-name"
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={60}
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            className="w-full h-11 px-3 text-sm bg-white border border-slate-200 rounded-xl"
+                          />
+                        </div>
+                        <label className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-sm font-medium text-emerald-950 cursor-pointer">
+                          <input
+                            id="reg-declare"
+                            type="checkbox"
+                            required
+                            checked={declared}
+                            onChange={(e) => setDeclared(e.target.checked)}
+                            className="w-4 h-4 shrink-0 rounded border-slate-300"
+                          />
+                          <span>
+                            {t(
+                              lang,
+                              `من ساکن ${verifiedData.community.nameFa} هستم.`,
+                              `I live in ${verifiedData.community.name}.`,
+                              `Ik woon in ${verifiedData.community.name}.`
+                            )}
+                          </span>
+                        </label>
+                      </div>
+                    ) : (
                     <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="leading-relaxed">
@@ -1052,6 +1157,7 @@ export const AuthView: React.FC<Props> = ({
                         <strong className="font-mono">{verifiedData.entry.bayCode}</strong>
                       </span>
                     </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -1110,6 +1216,24 @@ export const AuthView: React.FC<Props> = ({
 
                     {shareMyBay && (
                       <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5 text-xs">
+                        {verifiedData.declareFor && (
+                          <div>
+                            <label htmlFor="reg-bay" className="block text-slate-600 mb-1">
+                              {t(lang, 'کد پارکینگ شما', 'Your bay code', 'Code van uw parkeerplek')}
+                            </label>
+                            <input
+                              id="reg-bay"
+                              type="text"
+                              required
+                              dir="ltr"
+                              maxLength={24}
+                              placeholder="P1-001"
+                              value={declaredBay}
+                              onChange={(e) => setDeclaredBay(e.target.value)}
+                              className="w-full h-11 px-3 font-mono bg-white border border-slate-200 rounded-xl"
+                            />
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="block text-slate-600 mb-1">{t(lang, 'آزاد از', 'Free from')}</label>
@@ -1208,8 +1332,9 @@ export const AuthView: React.FC<Props> = ({
                       <span>
                         {t(
                           lang,
-                          'نام، شماره واحد، ایمیل و شماره تلفن شما هرگز برای سایر همسایه‌ها نمایش داده نمی‌شود.',
-                          'Your name, unit, email, and phone are never shown to other neighbors.'
+                          'نام، شماره واحد، ایمیل و شماره تلفن شما را فقط مدیر ساختمان و مدیر سامانه می‌بینند، نه همسایه‌ها.',
+                          'Only the building manager and the platform owner see your name, unit, email and phone. Neighbours do not.',
+                          'Alleen de gebouwbeheerder en de platformbeheerder zien uw naam, woning, e-mail en telefoon. Buren niet.'
                         )}
                       </span>
                     </div>

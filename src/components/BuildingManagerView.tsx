@@ -988,7 +988,11 @@ export const BuildingManagerView: React.FC<Props> = ({
                 {t(lang, 'محافظت از حریم خصوصی فعال است', 'Building Privacy Active')}
               </span>
               <span className="text-slate-300">·</span>
-              <span>{t(lang, 'ورود فقط برای اعضای لیست مجاز', 'Whitelist-only resident signup')}</span>
+              <span>
+                {activeCommunity.strictWhitelistOnly === false
+                  ? t(lang, 'ثبت‌نام با اعلام سکونت باز است', 'Sign-up open to people who say they live here', 'Aanmelden kan met eigen verklaring van bewoning')
+                  : t(lang, 'ورود فقط برای اعضای لیست مجاز', 'Whitelist-only resident signup')}
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1531,7 +1535,14 @@ export const BuildingManagerView: React.FC<Props> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-sm font-semibold text-slate-900">{entry.ownerName}</div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            {entry.ownerName}
+                            {entry.selfDeclared && (
+                              <span className="ms-1.5 text-[11px] font-normal text-amber-700">
+                                · {t(lang, 'با اعلام خودش', 'self-declared', 'eigen verklaring')}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-slate-500 font-mono mt-0.5">
                             <span className="font-bold text-blue-800">{entry.bayCode}</span> · {entry.floorOrZone} ·{' '}
                             {t(lang, 'واحد', 'Unit')} {entry.unitNumber}
@@ -1594,7 +1605,14 @@ export const BuildingManagerView: React.FC<Props> = ({
                             {entry.evCharging && <span className="ms-1.5 text-emerald-700">· EV</span>}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-medium text-slate-900">{entry.ownerName}</div>
+                            <div className="font-medium text-slate-900">
+                              {entry.ownerName}
+                              {entry.selfDeclared && (
+                                <span className="ms-1.5 text-[11px] font-normal text-amber-700">
+                                  · {t(lang, 'با اعلام خودش', 'self-declared', 'eigen verklaring')}
+                                </span>
+                              )}
+                            </div>
                             <div className="font-mono text-slate-500">{entry.unitNumber}</div>
                           </td>
                           <td className="py-3 px-4 font-mono text-slate-600">

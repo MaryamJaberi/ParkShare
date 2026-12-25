@@ -54,6 +54,7 @@ export interface Community {
   connectedCommunityIds: string[];
   allowExternalGuests: boolean;
   consentDemandAnalytics: boolean;
+  /** false = people may join by declaring that they live here, without being on the manager's list */
   strictWhitelistOnly: boolean;
   allowedUsagePolicies: AccessPolicyLevel[];
   allowPaidSharing: boolean;
@@ -153,6 +154,8 @@ export interface BuildingRosterEntry {
   heightLimitM: number;
   status: 'invited' | 'verified' | 'revoked';
   addedAt: string;
+  /** The person joined by declaring residency; nobody has checked it. */
+  selfDeclared?: boolean;
 }
 
 export interface BlockedAccessAttempt {
@@ -658,6 +661,7 @@ export interface AdminBuildingSummary {
   reservationsCount: number;
   pendingRequestsCount: number;
   federationEnabled: boolean;
+  openSignup: boolean;
   allowPaidSharing: boolean;
   deploymentModel: DeploymentModel;
   dataRetentionDays: 0 | 30 | 90;

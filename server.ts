@@ -270,8 +270,24 @@ function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
+// One form for the usual ways to write a number: 06…, 00316…, +31 (0)6… and +316… all become +316….
 function normalizePhone(val: string): string {
-  return val.replace(/[\s\-()]/g, '').toLowerCase();
+  const raw = val.replace(/[^\d+]/g, '').replace(/^00/, '+').replace(/^\+310/, '+31');
+  if (raw.startsWith('+')) return raw;
+  if (/^31\d{9}$/.test(raw)) return `+${raw}`;
+  return raw.replace(/^0/, '+31');
+}
+
+// "P6 204", "p6-204" and "P6204" are the same bay.
+function normalizeUnitOrBay(val: string): string {
+  return val.toUpperCase().replace(/[\s\-_.]/g, '');
+}
+
+function contactMatches(entry: BuildingRosterEntry, identifier: string): boolean {
+  const email = identifier.trim().toLowerCase();
+  if (email.includes('@')) return Boolean(entry.email) && entry.email.trim().toLowerCase() === email;
+  const phone = normalizePhone(identifier);
+  return phone.length >= 7 && Boolean(entry.phone) && normalizePhone(entry.phone) === phone;
 }
 
 function nowCet(): string {
@@ -462,21 +478,31 @@ function matchWhitelistEntry(
   identifier: string,
   unitOrBay: string
 ): BuildingRosterEntry | undefined {
-  const idNorm = identifier.trim().toLowerCase();
-  const phoneNorm = normalizePhone(identifier);
-  const unitOrBayNorm = unitOrBay.trim().toUpperCase();
-  if (!idNorm || !unitOrBayNorm) return undefined;
+  const unitOrBayNorm = normalizeUnitOrBay(unitOrBay);
+  if (!identifier.trim() || !unitOrBayNorm) return undefined;
 
   return store.rosterEntries.find((entry) => {
     if (!scopedIds.has(entry.communityId)) return false;
-    const contactMatch =
-      (entry.email && entry.email.toLowerCase() === idNorm) ||
-      (entry.phone && normalizePhone(entry.phone) === phoneNorm && phoneNorm.length >= 7);
     const unitOrBayMatch =
-      entry.unitNumber.toUpperCase() === unitOrBayNorm ||
-      entry.bayCode.toUpperCase() === unitOrBayNorm;
-    return contactMatch && unitOrBayMatch;
+      normalizeUnitOrBay(entry.unitNumber) === unitOrBayNorm ||
+      normalizeUnitOrBay(entry.bayCode) === unitOrBayNorm;
+    return unitOrBayMatch && contactMatches(entry, identifier);
   });
+}
+
+// Buildings this person may join by declaring that they live there. A person whose access
+// was revoked in a building cannot come back into it this way.
+function openSignupCommunities(scoped: Community[], identifier: string): Community[] {
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim());
+  const isPhone = /^\+?\d{8,15}$/.test(normalizePhone(identifier)) && !/[a-z@]/i.test(identifier);
+  if (!isEmail && !isPhone) return [];
+  return scoped.filter(
+    (c) =>
+      c.strictWhitelistOnly === false &&
+      !store.rosterEntries.some(
+        (e) => e.communityId === c.id && e.status === 'revoked' && contactMatches(e, identifier)
+      )
+  );
 }
 
 function getManagerCommunityIds(accountId: string): Set<string> {
@@ -596,6 +622,7 @@ function buildAdminOverview(): AdminOverviewPayload {
       reservationsCount: cReservations.length,
       pendingRequestsCount: cPending.length,
       federationEnabled: c.federationEnabled,
+      openSignup: c.strictWhitelistOnly === false,
       allowPaidSharing: c.allowPaidSharing,
       deploymentModel: c.deploymentModel,
       dataRetentionDays: c.dataRetentionDays,
@@ -801,7 +828,9 @@ function buildScopedStateForSession(session: SessionInfo) {
     privacyAudits: store.privacyAudits.filter(
       (a) => visibleCommIds.has(a.communityId) && a.category !== 'whitelist_blocked'
     ),
-    notifications: store.notifications.filter((n) => n.recipient !== 'manager'),
+    notifications: store.notifications.filter(
+      (n) => n.recipient !== 'manager' && (!n.resourceCode || redactedResources.some((r) => r.code === n.resourceCode))
+    ),
   };
 }
 
@@ -1178,6 +1207,24 @@ async function startServer() {
     const scopedIds = new Set(scoped.map((c) => c.id));
     const match = matchWhitelistEntry(scopedIds, String(identifier ?? ''), String(unitOrBay ?? ''));
 
+    const open = match || !String(unitOrBay ?? '').trim() ? [] : openSignupCommunities(scoped, String(identifier ?? ''));
+    if (open.length > 0) {
+      res.json({
+        verified: false,
+        needsDeclaration: true,
+        communities: open.map((c) => ({
+          id: c.id,
+          name: c.name,
+          nameFa: c.nameFa,
+          organization: c.organization,
+          allowedUsagePolicies: c.allowedUsagePolicies,
+          allowPaidSharing: c.allowPaidSharing,
+          dataResidencyRegion: c.dataResidencyRegion,
+        })),
+      });
+      return;
+    }
+
     if (!match) {
       const targetCommId = scoped[0].id;
       const ts = nowCet();
@@ -1255,6 +1302,10 @@ async function startServer() {
       accessPolicy,
       evCharging,
       graceNoticeMinutes,
+      declaredResident,
+      communityId: declaredCommunityId,
+      fullName,
+      bayCode: declaredBay,
     } = req.body ?? {};
 
     const cleanUser = String(username ?? '').trim().toLowerCase();
@@ -1279,7 +1330,52 @@ async function startServer() {
       ? resolveScopedCommunities(String(inviteToken))
       : store.communities;
     const scopedIds = new Set(scoped.map((c) => c.id));
-    const match = matchWhitelistEntry(scopedIds, String(identifier ?? ''), String(unitOrBay ?? ''));
+    let match = matchWhitelistEntry(scopedIds, String(identifier ?? ''), String(unitOrBay ?? ''));
+
+    // Not on the list, but the building lets people join by declaring that they live there.
+    const contact = String(identifier ?? '').trim().slice(0, 80);
+    const unit = String(unitOrBay ?? '').trim().slice(0, 30);
+    const declaredComm =
+      !match && declaredResident === true && unit
+        ? openSignupCommunities(scoped, contact).find((c) => c.id === declaredCommunityId)
+        : undefined;
+    if (declaredComm) {
+      const ownerName = String(fullName ?? '').trim().slice(0, 60);
+      if (ownerName.length < 2) {
+        res.status(400).json({ errorFa: 'نام خود را وارد کنید.', errorEn: 'Please enter your name.' });
+        return;
+      }
+      const bay = shareMyBay === false ? '' : String(declaredBay ?? '').trim().toUpperCase().slice(0, 24);
+      // A declaration never gives control over a bay that is already registered.
+      const sameBay = (code: string) => normalizeUnitOrBay(code) === normalizeUnitOrBay(bay);
+      if (
+        bay &&
+        (store.resources.some((r) => r.communityId === declaredComm.id && sameBay(r.code)) ||
+          store.rosterEntries.some((e) => e.communityId === declaredComm.id && sameBay(e.bayCode)))
+      ) {
+        res.status(409).json({
+          errorFa: 'این پارکینگ قبلاً ثبت شده است. بدون اشتراک پارکینگ ادامه دهید و از مدیر ساختمان بخواهید آن را بررسی کند.',
+          errorEn: 'This bay is already registered. Continue without sharing a bay and ask the building manager to check it.',
+        });
+        return;
+      }
+      match = {
+        id: `ros-${crypto.randomUUID()}`,
+        communityId: declaredComm.id,
+        bayCode: bay,
+        floorOrZone: declaredComm.floors[0] ?? '-1',
+        ownerName,
+        unitNumber: unit,
+        email: contact.includes('@') ? contact.toLowerCase() : '',
+        phone: contact.includes('@') ? '' : contact,
+        evCharging: false,
+        heightLimitM: 2.15,
+        status: 'verified',
+        addedAt: new Date().toISOString().slice(0, 10),
+        selfDeclared: true,
+      };
+      store.rosterEntries.unshift(match);
+    }
 
     if (!match || match.status === 'revoked') {
       res.status(403).json({
@@ -2388,6 +2484,21 @@ async function startServer() {
     }
     store.communities = store.communities.map((c) =>
       c.id === comm.id ? { ...c, federationEnabled: !c.federationEnabled } : c
+    );
+    saveStore();
+    res.json(buildAdminOverview());
+  });
+
+  // Open or close joining by declaration ("I live here") for one building
+  app.patch('/api/admin/buildings/:id/toggle-open-signup', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const comm = store.communities.find((c) => c.id === req.params.id);
+    if (!comm) {
+      res.status(404).json({ errorFa: 'ساختمان یافت نشد.', errorEn: 'Building not found.' });
+      return;
+    }
+    const strict = comm.strictWhitelistOnly === false;
+    store.communities = store.communities.map((c) =>
+      c.id === comm.id ? { ...c, strictWhitelistOnly: strict } : c
     );
     saveStore();
     res.json(buildAdminOverview());

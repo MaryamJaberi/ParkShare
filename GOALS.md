@@ -31,7 +31,7 @@ The larger multi-building "federated network" (managers, super admin, federation
 ## Decisions (2026-12-04)
 1. **Scope:** a single building (Maryam's own). The federated multi-building code is optional future scope; it stays in the code but is not part of "done".
 2. **Status:** the link was sent to the building management, but no one has adopted it yet. Getting first users is now Maryam's own plan inside her building (whitelist of residents, a one-page Dutch/English flyer with a QR code for the lobby, a message in the building group chat, onboarding the first 3–5 neighbours, a feedback check).
-3. **Whitelist:** the booking page requires the resident whitelist. Maryam maintains the whitelist for now; later the building management takes it over through an admin screen (later work).
+3. **Whitelist** (changed on 2026-12-25 for Boston: people say that they live there and can then use the app; the list no longer blocks them. The goal, the "done" list and success criterion 2 above still describe the older rule): the booking page requires the resident whitelist. Maryam maintains the whitelist for now; later the building management takes it over through an admin screen (later work).
 4. **Hardening before real users:** add `data/` to `.gitignore`; rate limit `/api/direct/*`; move the pasted design spec out of `public/assets/aistudio/` (via a PR); decide the host and use durable storage (a JSON file on Cloud Run does not persist). The first three were done on 2026-12-24; the host is still open.
 5. **Privacy:** the repository goes private once its case-study page is on the portfolio site, but resident names are still kept out of issues and docs.
 
