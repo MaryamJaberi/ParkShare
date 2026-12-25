@@ -191,6 +191,29 @@ test('in production the platform owner account comes from the server settings on
   await s.stop();
 });
 
+test('full backup: platform owner only, and a restore brings everything back', async () => {
+  const s = await start();
+  await s.call('POST', '/api/direct/spots', newSpot('B1'));
+  const booked = await s.call('POST', '/api/direct/spots/test-b1/book', guest(1));
+  assert.equal(booked.status, 201);
+  const manager = await s.call('POST', '/api/auth/register-manager', { username: 'mgr', password: 'long-password' });
+  const owner = await s.call('POST', '/api/auth/setup-admin', { username: 'boss', password: 'long-password' });
+  assert.equal((await s.call('GET', '/api/admin/backup')).status, 401);
+  assert.equal((await s.call('GET', '/api/admin/backup', undefined, manager.body.token)).status, 403);
+  const backup = await s.call('GET', '/api/admin/backup', undefined, owner.body.token);
+  assert.equal(backup.status, 200);
+  await s.stop();
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parkshare-restore-'));
+  fs.writeFileSync(path.join(dir, 'parkshare-store.json'), JSON.stringify(backup.body));
+  const r = await start({ dir });
+  const panel = await r.call('POST', '/api/direct/spots/test-b1/owner-panel', { ownerPin: PIN });
+  assert.equal(panel.body.bookings[0].id, booked.body.booking.id);
+  const login = { username: 'boss', password: 'long-password', role: 'super_admin' };
+  assert.equal((await r.call('POST', '/api/auth/login', login)).status, 200);
+  await r.stop();
+});
+
 test('a deleted spot stays deleted after a restart', async () => {
   let s = await start();
   await s.call('POST', '/api/direct/spots/boston-177/claim-owner', { ownerPin: PIN });

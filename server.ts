@@ -2154,6 +2154,25 @@ async function startServer() {
     res.json(buildAdminOverview());
   });
 
+  // Full copy of the data file, so the platform owner can keep a backup outside the host.
+  // To restore: put the file at DATA_DIR/parkshare-store.json and restart the server.
+  app.get('/api/admin/backup', requireAuth, requireSuperAdmin, (_req: AuthedRequest, res) => {
+    const day = new Date().toISOString().slice(0, 10);
+    store.privacyAudits.unshift({
+      id: `aud-backup-${Date.now()}`,
+      communityId: 'system',
+      timestamp: nowCet(),
+      category: 'gdpr_export',
+      summaryFa: 'نسخهٔ پشتیبان کامل توسط مدیر کل دریافت شد.',
+      summaryEn: 'Full backup downloaded by the platform owner.',
+      proofTag: 'FULL-BACKUP',
+    });
+    saveStore();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="parkshare-backup-${day}.json"`);
+    res.type('application/json').send(JSON.stringify(store, null, 2));
+  });
+
   app.post('/api/admin/managers', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
     const { username, password, displayName } = req.body ?? {};
     const cleanUser = String(username ?? '').trim().toLowerCase();

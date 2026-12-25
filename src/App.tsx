@@ -362,6 +362,24 @@ export default function App() {
   };
 
   // --- Platform Owner (Super Admin) API Handlers ---
+  const handleAdminDownloadBackup = async (): Promise<boolean> => {
+    try {
+      const res = await apiFetch('/api/admin/backup');
+      if (!res.ok) return false;
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `parkshare-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const handleAdminCreateManager = async (payload: {
     displayName: string;
     username: string;
@@ -1402,6 +1420,7 @@ export default function App() {
                   overview={adminOverview}
                   loading={loadingState}
                   onRefresh={loadAdminOverview}
+                  onDownloadBackup={handleAdminDownloadBackup}
                   onCreateManager={handleAdminCreateManager}
                   onToggleManagerSuspend={handleAdminToggleManagerSuspend}
                   onResetManagerPassword={handleAdminResetManagerPassword}
