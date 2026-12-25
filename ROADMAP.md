@@ -8,7 +8,7 @@
 
 **Priority:** 4 · **Mode:** maintenance · **Progress:** ░░░░░░░░░░ 0% (0/13 issues closed) · **Total effort:** 57 h
 
-**Direction.** A simple parking-spot sharing link for one building (Maryam's own): whitelisted residents lend and book spots with no approval step. Next: whitelist + hardening, then first real users in the building; the federated multi-building code is optional future scope.
+**Direction.** A simple parking-spot sharing link for one building (Maryam's own): whitelisted residents lend and book spots with no approval step. Next: the resident whitelist and durable storage, then first real users in the building; the federated multi-building code is optional future scope.
 
 ### Milestones
 
@@ -48,6 +48,7 @@ gantt
 - Manager roster (whitelist) with invite-link signup in the logged-in flow (`server.ts`)
 - UI in Dutch, English, Persian and more
 - Link sent to building management (not adopted yet)
+- 2026-12-24: rate limits, access checks, safer data file, privacy texts that match the code, and integration tests (`npm test`)
 - Goals approved: single-building scope
 
 ### Next (unblocked)
@@ -58,7 +59,7 @@ gantt
 
 ### Blockers / waiting on Maryam
 
-- Maryam: decide hosting with durable storage (M1.6)
+- Maryam: say which address the app runs on now, if any, and decide hosting with durable storage (M1.6)
 - Building management has not adopted it yet — first users come from Maryam's own building
 - `M1.6` [Decide hosting and durable storage](https://github.com/MaryamJaberi/ParkShare/issues/8)
 - `M2.1` [Build the resident whitelist for the building](https://github.com/MaryamJaberi/ParkShare/issues/10)

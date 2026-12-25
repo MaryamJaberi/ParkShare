@@ -42,6 +42,7 @@ import { createAtomicBooking } from './engines/coreEngine';
 import { isRtlLanguage, SUPPORTED_LANGUAGES, t } from './i18n/translations';
 import { initAnalytics, trackEvent } from './utils/analytics';
 import { pseudonymizeUser } from './utils/privacy';
+import { AnalyticsConsentBar } from './components/AnalyticsConsentBar';
 import { AuthAccount, AuthView } from './components/AuthView';
 import { ResidentAppView } from './components/ResidentAppView';
 import { BuildingManagerView } from './components/BuildingManagerView';
@@ -180,8 +181,9 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationEvent[]>([]);
   const [networkOffline, setNetworkOffline] = useState<boolean>(false);
 
+  const [askAnalyticsConsent, setAskAnalyticsConsent] = useState(false);
   useEffect(() => {
-    initAnalytics();
+    initAnalytics().then(setAskAnalyticsConsent);
   }, []);
 
   useEffect(() => {
@@ -801,6 +803,7 @@ export default function App() {
     const activeLangMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang) ?? SUPPORTED_LANGUAGES[0];
     return (
       <div className="min-h-screen bg-[#F6F5FB] text-[#171525] flex flex-col">
+        {askAnalyticsConsent && <AnalyticsConsentBar lang={lang} onDone={() => setAskAnalyticsConsent(false)} />}
         <header className="h-14 sm:h-16 bg-white/90 backdrop-blur-md border-b border-[#ECE9F7] px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl ps-hero-gradient text-white flex items-center justify-center shrink-0">
@@ -1109,6 +1112,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F6F5FB] text-[#171525] flex">
+      {askAnalyticsConsent && <AnalyticsConsentBar lang={lang} onDone={() => setAskAnalyticsConsent(false)} />}
       {/* Desktop Sidebar (260px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-e border-[#ECE9F7] z-30">
         <div className="h-16 px-5 flex items-center justify-between border-b border-[#ECE9F7]">

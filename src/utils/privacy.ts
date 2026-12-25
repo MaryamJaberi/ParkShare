@@ -2,7 +2,7 @@ import { Language } from '../types/parkshare';
 
 /**
  * Masks an email address while preserving domain recognition.
- * Example: eva.bakker@boston-vesteda.nl -> ev***r@boston-vesteda.nl
+ * Example: eva.bakker@boston-sample.test -> ev***r@boston-sample.test
  */
 export function maskEmail(email: string): string {
   const trimmed = email.trim();

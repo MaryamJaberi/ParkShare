@@ -210,7 +210,7 @@ export const DirectNeighborShareView: React.FC<Props> = ({
   // Owner Private Drawer (Claim PIN / Unlock Guest Contacts / Edit / Delete)
   const [showOwnerPanel, setShowOwnerPanel] = useState(false);
   const [ownerPinInput, setOwnerPinInput] = useState('');
-  const [claimName, setClaimName] = useState('Maryam (P5 · Plek 177)');
+  const [claimName, setClaimName] = useState('');
   const [claimPhone, setClaimPhone] = useState('');
   const [ownerLoading, setOwnerLoading] = useState(false);
   const [ownerError, setOwnerError] = useState<string | null>(null);
@@ -1453,6 +1453,13 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                       'Other neighbors only see that the spot is booked — never your name, phone, or apartment.',
                       'Andere buren zien alleen dat de plek bezet is — nooit uw naam, telefoon of huisnummer.'
                     )}
+                    {' '}
+                    {t(
+                      lang,
+                      'این اطلاعات تا وقتی مالک این پارکینگ را حذف کند، روی سرور می‌ماند؛ با لغو رزرو پاک نمی‌شود.',
+                      'These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.',
+                      'Deze gegevens blijven op de server totdat de eigenaar deze plek verwijdert; annuleren wist ze niet.'
+                    )}
                   </p>
                 </div>
               </div>
@@ -2459,12 +2466,12 @@ export const DirectNeighborShareView: React.FC<Props> = ({
                     required
                     value={newOwnerName}
                     onChange={(e) => setNewOwnerName(e.target.value)}
-                    placeholder={t(lang, 'مثلاً: مریم', 'e.g. Lenneke', 'bijv. Lenneke')}
+                    placeholder={t(lang, 'مثلاً: سارا', 'e.g. Lenneke', 'bijv. Lenneke')}
                     className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl"
                   />
                 </label>
                 <label className="space-y-1 block">
-                  <span className="font-semibold text-slate-700">{t(lang, 'شماره واتساپ (اختیاری)', 'WhatsApp (Optional)', 'WhatsApp (Optioneel)')}</span>
+                  <span className="font-semibold text-slate-700">{t(lang, 'واتساپ (اختیاری؛ رزروکننده آن را می‌بیند)', 'WhatsApp (optional; shown to people who book)', 'WhatsApp (optioneel; zichtbaar voor wie reserveert)')}</span>
                   <input
                     type="tel"
                     value={newOwnerPhone}

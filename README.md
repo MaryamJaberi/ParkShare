@@ -4,25 +4,52 @@ A web app for neighbours in a residential building to lend each other a parking 
 
 ## Run locally
 
-Requires Node.js.
+Requires Node.js 20.11 or newer.
 
 ```bash
 npm install
-cp .env.example .env.local   # optional; all values are placeholders
+cp .env.example .env         # optional; all values are placeholders
 npm run dev                  # Express + Vite on http://localhost:3000
 ```
 
-Other scripts: `npm run build` (production build to `dist/`), `npm start` (serve the build), `npm run lint` (TypeScript type-check), `npm run clean`.
+| Command | What it does |
+|---|---|
+| `npm run build` | production build to `dist/` |
+| `npm start` | serve the build |
+| `npm run lint` | TypeScript type-check |
+| `npm test` | start the server on a temporary data folder and test its API |
+| `npm run clean` | remove `dist/` |
 
-Runtime data is written to `data/parkshare-store.json`. It can hold residents' personal data — do not commit it.
+## Settings
+
+All settings are environment variables; [.env.example](.env.example) lists them.
+
+- `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD`: the platform owner account. Required on a live server; the first-run setup form works only in local development.
+- `DATA_DIR`: folder for the data file (default `data/`). On a live host it must be durable storage.
+- `TRUST_PROXY_HOPS`: number of proxies in front of the app (default `1`; use `0` when it is reached directly). The limits below depend on it.
+- `GA_MEASUREMENT_ID`: optional Google Analytics, loaded only after the visitor agrees.
+
+## Data and limits
+
+Runtime data is written to `data/parkshare-store.json`. It holds residents' personal data: never commit it (`data/` is in `.gitignore`). The app does not encrypt this file and does not delete old bookings by itself.
+
+| Limit | Value |
+|---|---|
+| Changes through `/api/direct/*` | 30 per visitor (IP address) in 10 minutes |
+| Sign-in, registration and whitelist checks | 20 per visitor in 15 minutes |
+| Wrong owner PINs and cancel codes, per spot | 8 per visitor in 15 minutes; 50 in total per hour |
+
+The counters are in memory: they restart with the server and work for one running copy of it.
 
 ## Project docs
 
 - [STATUS.md](STATUS.md) — what is built, what is a prototype, known issues
 - [GOALS.md](GOALS.md) — goals (approved 2026-12-04)
 - [ROADMAP.md](ROADMAP.md) — milestones and issues with effort estimates
+- [PARTNERS.md](PARTNERS.md) — partner roles (Persian); none needed now
 - [docs/project-brief.fa.md](docs/project-brief.fa.md) — Maryam's brief (Persian): goal, status, next step
 - [docs/claude-code-prompt.md](docs/claude-code-prompt.md) — starter prompt and working rules for Claude Code (Persian)
+- [docs/design-spec.fa.md](docs/design-spec.fa.md) — original design text for the multi-building network (Persian); background only, not the current goal
 
 ---
 

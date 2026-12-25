@@ -1,5 +1,11 @@
 // Arabic (العربية), Turkish (Türkçe), and Spanish (Español) UI translation dictionaries
 export const EN_TO_AR: Record<string, string> = {
+  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "تبقى هذه البيانات على الخادم حتى يحذف المالك هذا الموقف؛ إلغاء الحجز لا يمحوها.",
+  "WhatsApp (optional; shown to people who book)": "واتساب (اختياري؛ يظهر لمن يحجز)",
+  "Visitor statistics consent": "الموافقة على إحصاءات الزيارات",
+  "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "هل تسمح لنا بقياس الزيارات عبر Google Analytics؟ يخزّن ذلك ملفات تعريف ارتباط ويرسل بيانات إلى Google. يعمل التطبيق كاملاً بدونه.",
+  "Yes": "نعم",
+  "No": "لا",
   // Navigation & Core
   'Building Manager Portal': 'بوابة مدير المبنى',
   'Building Manager': 'مدير المبنى',
@@ -162,6 +168,12 @@ export const EN_TO_AR: Record<string, string> = {
 };
 
 export const EN_TO_TR: Record<string, string> = {
+  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "Bu bilgiler, sahibi bu yeri silene kadar sunucuda kalır; rezervasyonu iptal etmek bunları silmez.",
+  "WhatsApp (optional; shown to people who book)": "WhatsApp (isteğe bağlı; rezervasyon yapanlar görür)",
+  "Visitor statistics consent": "Ziyaret istatistikleri izni",
+  "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "Ziyaretleri Google Analytics ile ölçebilir miyiz? Bu, çerez kaydeder ve Google'a veri gönderir. Uygulama bu olmadan da eksiksiz çalışır.",
+  "Yes": "Evet",
+  "No": "Hayır",
   // Navigation & Core
   'Building Manager Portal': 'Bina Yöneticisi Portalı',
   'Building Manager': 'Bina Yöneticisi',
@@ -324,6 +336,12 @@ export const EN_TO_TR: Record<string, string> = {
 };
 
 export const EN_TO_ES: Record<string, string> = {
+  "These details stay on the server until the owner deletes this spot; cancelling a booking does not erase them.": "Estos datos permanecen en el servidor hasta que el propietario elimine esta plaza; cancelar una reserva no los borra.",
+  "WhatsApp (optional; shown to people who book)": "WhatsApp (opcional; visible para quien reserve)",
+  "Visitor statistics consent": "Consentimiento para estadísticas de visitas",
+  "May we measure visits with Google Analytics? This stores cookies and sends data to Google. The app works fully without it.": "¿Podemos medir las visitas con Google Analytics? Esto guarda cookies y envía datos a Google. La aplicación funciona por completo sin ello.",
+  "Yes": "Sí",
+  "No": "No",
   // Navigation & Core
   'Building Manager Portal': 'Portal del Administrador',
   'Building Manager': 'Administrador',
