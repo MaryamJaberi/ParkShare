@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AccessPolicyLevel, Language } from '../types/parkshare';
 import { formatMinutes, t } from '../i18n/translations';
+import { readGuest } from '../utils/guestProfile';
 
 export interface AuthAccount {
   id: string;
@@ -286,7 +287,12 @@ export const AuthView: React.FC<Props> = ({
             evCharging: false,
           },
         });
-        setDeclared(false);
+        // Already said on the public Boston page: do not ask again.
+        const guest = readGuest();
+        setDeclared(
+          guest.residency === 'resident' && data.communities.length === 1 && /^boston\b/i.test(first.name)
+        );
+        setFullName((name) => name || guest.name || '');
         setShareMyBay(false);
         setAccessPolicy(first.allowedUsagePolicies[0] ?? 'residents_only');
         if (!first.allowPaidSharing) setIsFree(true);
