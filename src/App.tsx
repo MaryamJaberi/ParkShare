@@ -57,6 +57,7 @@ import {
   PARKSHARE_TOUR_STORAGE_KEY,
   TourTargetTab,
 } from './components/GuidedTourOverlay';
+import { rememberResident } from './utils/guestProfile';
 import { WhatsAppBotReply } from './engines/whatsappBotEngine';
 
 type ActiveTab =
@@ -294,6 +295,16 @@ export default function App() {
       .then((data: ServerStatePayload | null) => {
         if (!cancelled && data) {
           applyServerState(data);
+          // The public booking page is for Boston: a signed-in Boston resident is not asked there again.
+          const me = data.users?.find((u) => u.id === authAccount.userId);
+          const home = data.communities?.find((c) => c.id === authAccount.communityId);
+          if (authAccount.role === 'resident' && me && home && /^boston\b/i.test(home.name)) {
+            rememberResident({
+              name: authAccount.displayName,
+              phone: me.phone,
+              unit: me.unitNumber && me.unitNumber !== '-' ? me.unitNumber : undefined,
+            });
+          }
         }
       })
       .catch(() => {
